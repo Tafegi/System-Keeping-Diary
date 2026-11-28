@@ -22,7 +22,6 @@ public class NewEntryCommand implements BotCommand {
     private static final String NAME = "/new";
     static final String USAGE_MESSAGE = "Формат: /new Заголовок, з нового рядка текст запису";
     static final String SAVED_MESSAGE = "Збережено";
-    private static final char LINE_BREAK = '\n';
 
     private final EntryService service;
     private final EntryFormatter formatter;
@@ -62,7 +61,7 @@ public class NewEntryCommand implements BotCommand {
     @Override
     public void execute(IncomingMessage message) {
         String arguments = message.arguments();
-        int lineBreak = arguments.indexOf(LINE_BREAK);
+        int lineBreak = arguments.indexOf('\n');
         if (lineBreak < 0) {
             gateway.sendText(message.chatId(), USAGE_MESSAGE);
             return;
