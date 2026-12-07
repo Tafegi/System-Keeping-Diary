@@ -3,7 +3,7 @@ package com.diary.bot;
 import java.nio.file.Path;
 
 /**
- * Визначає операції надсилання тексту й файлів до вказаного чату.
+ * Визначає операції надсилання тексту, документів і кнопок клавіатури до чату.
  *
  * <p>Команди використовують цей інтерфейс для відповіді користувачу.
  * Реалізація {@link TelegramMessageGateway} доставляє повідомлення через
@@ -26,4 +26,15 @@ public interface MessageGateway {
      * @param file шлях до файлу, підготовленого для надсилання
      */
     void sendFile(long chatId, Path file);
+
+
+    /**
+     * Надсилає текст разом із кнопками клавіатури чату.
+     * Натискання кнопки надсилає її напис як звичайне повідомлення.
+     *
+     * @param chatId ідентифікатор чату призначення
+     * @param text текст повідомлення
+     * @param buttonTexts написи на кнопках
+     */
+    void sendTextWithButtons(long chatId, String text, String... buttonTexts);
 }

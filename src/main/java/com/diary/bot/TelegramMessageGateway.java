@@ -5,6 +5,8 @@ import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.KeyboardRow;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -70,6 +72,34 @@ public class TelegramMessageGateway implements MessageGateway {
                     .build());
         } catch (TelegramApiException e) {
             throw new IllegalStateException("Failed to send file to chat " + chatId, e);
+        }
+    }
+
+    /**
+     * Надсилає одне повідомлення з кнопками в одному ряду.
+     *
+     * @param chatId ідентифікатор чату призначення
+     * @param text текст повідомлення
+     * @param buttonTexts написи на кнопках
+     * @throws IllegalStateException якщо Telegram повернув помилку надсилання
+     */
+    @Override
+    public void sendTextWithButtons(long chatId, String text, String... buttonTexts) {
+        var keyboard = ReplyKeyboardMarkup.builder()
+                .keyboardRow(new KeyboardRow(buttonTexts))
+                .resizeKeyboard(true)
+                .build();
+
+        try {
+            client.execute(SendMessage.builder()
+                    .chatId(chatId)
+                    .text(text)
+                    .replyMarkup(keyboard)
+                    .build());
+        } catch (TelegramApiException e) {
+            throw new IllegalStateException(
+                    "Failed to send keyboard to chat " + chatId, e
+            );
         }
     }
 

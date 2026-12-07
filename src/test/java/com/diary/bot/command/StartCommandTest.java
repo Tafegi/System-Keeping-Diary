@@ -17,10 +17,9 @@ class StartCommandTest {
     private static final long USER_ID = 1L;
     private static final long CHAT_ID = 100L;
     private static final String WELCOME_MESSAGE = """
-            Привіт! Я щоденник.
-            /new Заголовок
-            Текст запису - створити запис
-            /list - показати записи""";
+        Привіт! Я щоденник.
+        «Створити запис» — введи заголовок і текст окремими повідомленнями.
+        «Мої записи» — переглянь збережені записи.""";
 
     @Mock
     private MessageGateway gateway;
@@ -41,6 +40,11 @@ class StartCommandTest {
     void execute_sendsWelcomeMessageToTheSameChat() {
         command.execute(new IncomingMessage(USER_ID, CHAT_ID, "/start"));
 
-        verify(gateway).sendText(CHAT_ID, WELCOME_MESSAGE);
+        verify(gateway).sendTextWithButtons(
+                CHAT_ID,
+                WELCOME_MESSAGE,
+                NewEntryCommand.BUTTON_TEXT,
+                ListCommand.BUTTON_TEXT
+        );
     }
 }

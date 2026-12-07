@@ -1,6 +1,7 @@
 package com.diary.bot;
 
 import com.diary.bot.command.BotCommand;
+import com.diary.bot.command.ListCommand;
 
 import java.util.List;
 import java.util.Map;
@@ -8,13 +9,21 @@ import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import com.diary.bot.command.NewEntryCommand;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import com.diary.domain.DiaryEntry;
 
 /**
- * Знаходить зареєстровану команду за її назвою та передає їй вхідне повідомлення.
+ * Спрямовує вхідні повідомлення до зареєстрованих команд.
  *
  * <p>Під час створення будує таблицю команд. Кожна команда повинна мати
  * унікальну назву. Якщо назву з повідомлення не знайдено, маршрутизатор
  * надсилає користувачу підказку звернутися до {@code /start}.
+ *
+ * <p>Після натискання «Створити запис» зберігає чернетку в пам’яті за ID
+ * користувача та збирає заголовок і текст окремо. Зареєстрована команда
+ * скидає незавершену чернетку цього користувача.
  *
  * <p>Якщо команда відхиляє введені дані через {@link IllegalArgumentException},
  * користувач отримує текст причини, якщо він є. Інші винятки типу
@@ -29,6 +38,8 @@ public class CommandRouter {
 
     private final Map<String, BotCommand> commands;
     private final MessageGateway gateway;
+    private static final String WAITING_FOR_TITLE = "";
+    private final Map<Long, String> drafts = new ConcurrentHashMap<>();
 
     /**
      * Реєструє команди за назвами, які повертає {@link BotCommand#name()}.
@@ -44,18 +55,88 @@ public class CommandRouter {
     }
 
     /**
-     * Знаходить і виконує команду з повідомлення. Якщо команда невідома
-     * або повідомлення містить звичайний текст, надсилає підказку про {@code /start}.
+     * Маршрутизує команди та приймає заголовок і текст чернетки
+     * окремими повідомленнями.
      *
      * @param message повідомлення користувача
      */
     public void route(IncomingMessage message) {
-        BotCommand command = commands.get(message.command());
+        long userId = message.userId();
+        String text = message.text();
+
+        if (NewEntryCommand.BUTTON_TEXT.equals(text)) {
+            gateway.sendText(message.chatId(), "Введи заголовок запису.");
+            drafts.put(userId, WAITING_FOR_TITLE);
+            return;
+        }
+
+        String commandName = message.command();
+
+        if (ListCommand.BUTTON_TEXT.equals(text)) {
+            commandName = "/list";
+        }
+
+        if (commandName.isEmpty()) {
+            String draftTitle = drafts.get(userId);
+            if (draftTitle != null) {
+                handleDraftMessage(message, draftTitle);
+                return;
+            }
+        }
+
+        BotCommand command = commands.get(commandName);
+
         if (command == null) {
             gateway.sendText(message.chatId(), UNKNOWN_COMMAND_MESSAGE);
             return;
         }
+
+        drafts.remove(userId);
         execute(command, message);
+    }
+
+    /**
+     * Приймає заголовок або текст чернетки. За некоректного введення зберігає
+     * поточний крок. Після отримання тексту прибирає чернетку й передає в
+     * {@link NewEntryCommand} сформоване повідомлення з форматом {@code /new}.
+     *
+     * @param message повідомлення із заголовком або текстом
+     * @param draftTitle заголовок чернетки або порожній рядок на першому етапі
+     */
+    private void handleDraftMessage(IncomingMessage message, String draftTitle) {
+        String input = message.text() == null ? "" : message.text().strip();
+        long chatId = message.chatId();
+        long userId = message.userId();
+
+        if (WAITING_FOR_TITLE.equals(draftTitle)) {
+            if (input.isEmpty()
+                    || input.length() > DiaryEntry.MAX_TITLE_LENGTH
+                    || input.lines().count() > 1) {
+                gateway.sendText(chatId,
+                        "Введи заголовок в один рядок, до "
+                                + DiaryEntry.MAX_TITLE_LENGTH + " символів.");
+                return;
+            }
+
+            gateway.sendText(chatId, "Тепер введи текст запису.");
+            drafts.put(userId, input);
+            return;
+        }
+
+        if (input.isEmpty()) {
+            gateway.sendText(chatId, "Текст запису порожній. Надішли його ще раз.");
+            return;
+        }
+
+        BotCommand command = commands.get(NewEntryCommand.NAME);
+        if (command == null) {
+            gateway.sendText(chatId, UNKNOWN_COMMAND_MESSAGE);
+            return;
+        }
+
+        drafts.remove(userId);
+        String commandText = NewEntryCommand.NAME + " " + draftTitle + "\n" + input;
+        execute(command, new IncomingMessage(userId, chatId, commandText));
     }
 
     /**

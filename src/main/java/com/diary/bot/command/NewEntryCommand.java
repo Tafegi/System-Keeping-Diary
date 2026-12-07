@@ -8,6 +8,10 @@ import com.diary.service.EntryService;
 /**
  * Створює запис щоденника за командою {@code /new}.
  *
+ * <p>Той самий обробник використовується для кнопки «Створити запис»:
+ * {@link com.diary.bot.CommandRouter} збирає заголовок і текст окремо,
+ * а потім передає їх у форматі {@code /new}.
+ *
  * <p>Перший рядок аргументів містить заголовок, наступні рядки — текст запису.
  * Команда прибирає пробіли по краях обох частин і зберігає переноси рядків
  * усередині тексту. Якщо заголовок і текст не розділено переносом рядка,
@@ -19,9 +23,11 @@ import com.diary.service.EntryService;
  */
 public class NewEntryCommand implements BotCommand {
 
-    private static final String NAME = "/new";
+    public static final String NAME = "/new";
     static final String USAGE_MESSAGE = "Формат: /new Заголовок, з нового рядка текст запису";
     static final String SAVED_MESSAGE = "Збережено";
+    /** Напис кнопки, яка запускає двокрокове введення в маршрутизаторі. */
+    public static final String BUTTON_TEXT = "Створити запис";
 
     private final EntryService service;
     private final EntryFormatter formatter;
