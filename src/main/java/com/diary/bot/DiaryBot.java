@@ -4,37 +4,47 @@ import org.telegram.telegrambots.longpolling.util.LongPollingSingleThreadUpdateC
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 
-/**
- * Приймає оновлення Telegram і передає текстові повідомлення з приватних чатів
- * до {@link CommandRouter}.
- *
- * <p>З повідомлення бере ідентифікатор відправника, ідентифікатор чату й текст
- * та створює {@link IncomingMessage}. Оновлення з груп і повідомлення без тексту
- * пропускає до виклику маршрутизатора. Завдяки цьому команда {@code /list}
- * не може вивести особисті записи користувача в груповий чат.
- */
+/** Приймає текст і натискання кнопок у приватних чатах. */
 public class DiaryBot implements LongPollingSingleThreadUpdateConsumer {
 
     private final CommandRouter router;
+    private final EntryMenu menu;
 
     /**
-     * Створює обробник оновлень Telegram.
+     * Підключає обробники команд та чернеток.
      *
-     * @param router маршрутизатор, якому передаються команди з приватних чатів
+     * @param router маршрутизатор команд
+     * @param menu обробник чернеток і кнопок під повідомленнями
      */
-    public DiaryBot(CommandRouter router) {
+    public DiaryBot(CommandRouter router, EntryMenu menu) {
         this.router = router;
+        this.menu = menu;
     }
 
     /**
-     * Передає текстове повідомлення з приватного чату до маршрутизатора.
-     * Пропускає оновлення без текстового повідомлення, відправника або чату,
-     * а також повідомлення з груп.
+     * Обробляє текст або натискання в приватному чаті; навігація має пріоритет над чернеткою.
      *
-     * @param update оновлення, отримане від Telegram
+     * @param update оновлення Telegram
      */
     @Override
     public void consume(Update update) {
+        if (update.hasCallbackQuery()) {
+            var query = update.getCallbackQuery();
+
+            if (query.getFrom() != null
+                    && query.getMessage() instanceof Message source
+                    && source.getChat() != null
+                    && source.getChat().isUserChat()) {
+                menu.callback(
+                        query.getFrom().getId(),
+                        source.getChatId(), source.getMessageId(), source.getText(),
+                        query.getId(),
+                        query.getData()
+                );
+            }
+            return;
+        }
+
         Message message = update.getMessage();
 
         if (message == null || !message.hasText() || message.getFrom() == null
@@ -45,9 +55,16 @@ public class DiaryBot implements LongPollingSingleThreadUpdateConsumer {
         IncomingMessage incoming = new IncomingMessage(
                 message.getFrom().getId(),
                 message.getChatId(),
-                message.getText()
+                message.getText(), message.getMessageId()
         );
 
-        router.route(incoming);
+        if (router.isMainMenuAction(incoming)) {
+            menu.navigate(incoming, () -> router.route(incoming));
+            return;
+        }
+
+        if (!menu.handleText(incoming)) {
+            router.route(incoming);
+        }
     }
 }

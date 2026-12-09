@@ -4,9 +4,18 @@ import org.telegram.telegrambots.meta.api.methods.send.SendDocument;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+import org.telegram.telegrambots.meta.exceptions.TelegramApiRequestException;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.KeyboardRow;
+import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardRow;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
+import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -85,21 +94,161 @@ public class TelegramMessageGateway implements MessageGateway {
      */
     @Override
     public void sendTextWithButtons(long chatId, String text, String... buttonTexts) {
-        var keyboard = ReplyKeyboardMarkup.builder()
+        sendKeyboard(chatId, text, buttonTexts);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public int sendKeyboard(long chatId, String text, String... buttonTexts) {
+        org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard keyboard =
+                buttonTexts.length == 0
+                ? org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardRemove.builder().removeKeyboard(true).build()
+                : ReplyKeyboardMarkup.builder()
                 .keyboardRow(new KeyboardRow(buttonTexts))
+                .isPersistent(true)
                 .resizeKeyboard(true)
                 .build();
 
         try {
-            client.execute(SendMessage.builder()
+            return client.execute(SendMessage.builder()
                     .chatId(chatId)
                     .text(text)
                     .replyMarkup(keyboard)
-                    .build());
+                    .build()).getMessageId();
         } catch (TelegramApiException e) {
             throw new IllegalStateException(
                     "Failed to send keyboard to chat " + chatId, e
             );
+        }
+    }
+
+    /**
+     * Додає кнопки під останньою частиною повідомлення. Кожна кнопка
+     * займає окремий рядок {@link InlineKeyboardMarkup}.
+     *
+     * @param chatId ідентифікатор чату призначення
+     * @param text непорожній текст меню
+     * @param buttons кнопки з написами та ключами дій
+     * @throws IllegalStateException якщо Telegram повідомляє про помилку надсилання
+     */
+    @Override
+    public int sendMenu(long chatId, String text, List<Button> buttons) {
+        var chunks = splitIntoChunks(text, MAX_MESSAGE_LENGTH);
+
+        for (int i = 0; i < chunks.size() - 1; i++) {
+            sendChunk(chatId, chunks.get(i));
+        }
+
+        try {
+            return client.execute(SendMessage.builder()
+                    .chatId(chatId)
+                    .text(chunks.getLast())
+                    .replyMarkup(inlineKeyboard(buttons))
+                    .build()).getMessageId();
+        } catch (TelegramApiException e) {
+            throw new IllegalStateException("Failed to send menu", e);
+        }
+    }
+
+    /** {@inheritDoc} Коли повідомлення вже не можна редагувати, надсилає нове. */
+    @Override
+    public int editMenu(long chatId, int messageId, String text, List<Button> buttons) {
+        try {
+            client.execute(EditMessageText.builder()
+                    .chatId(chatId)
+                    .messageId(messageId)
+                    .text(text)
+                    .replyMarkup(inlineKeyboard(buttons))
+                    .build());
+            return messageId;
+        } catch (TelegramApiRequestException e) {
+            String reason = String.valueOf(e.getApiResponse()).toLowerCase(java.util.Locale.ROOT);
+            if (Integer.valueOf(400).equals(e.getErrorCode())) {
+                if (reason.contains("message is not modified")) return messageId;
+                if (reason.contains("message to edit not found") || reason.contains("message can't be edited")) {
+                    return sendMenu(chatId, text, buttons);
+                }
+            }
+            throw new IllegalStateException("Failed to edit menu", e);
+        } catch (TelegramApiException e) {
+            throw new IllegalStateException("Failed to edit menu", e);
+        }
+    }
+
+    /** {@inheritDoc} Відповідь про незмінені кнопки не вважається збоєм. */
+    @Override
+    public void editButtons(long chatId, int messageId, List<Button> buttons) {
+        try {
+            client.execute(EditMessageReplyMarkup.builder().chatId(chatId).messageId(messageId)
+                    .replyMarkup(inlineKeyboard(buttons)).build());
+        } catch (TelegramApiRequestException e) {
+            if (String.valueOf(e.getApiResponse()).contains("message is not modified")) return;
+            throw new IllegalStateException("Failed to edit buttons", e);
+        } catch (TelegramApiException e) {
+            throw new IllegalStateException("Failed to edit buttons", e);
+        }
+    }
+
+    /** {@inheritDoc} Якщо видалення старого повідомлення недоступне, пробує замінити його текст. */
+    @Override
+    public void hideMessage(long chatId, int messageId) {
+        try {
+            client.execute(DeleteMessage.builder().chatId(chatId).messageId(messageId).build());
+        } catch (TelegramApiRequestException e) {
+            String reason = String.valueOf(e.getApiResponse());
+            if (reason.contains("message to delete not found")) return;
+            if (!reason.contains("message can't be deleted")) {
+                throw new IllegalStateException("Failed to remove message", e);
+            }
+            // Для давнього повідомлення Telegram дозволяє прибрати вміст редагуванням.
+            try {
+                client.execute(EditMessageText.builder().chatId(chatId).messageId(messageId)
+                        .text("Прибрано.").replyMarkup(InlineKeyboardMarkup.builder()
+                                .keyboard(List.of()).build()).build());
+            } catch (TelegramApiException editError) {
+                throw new IllegalStateException("Failed to hide old message", editError);
+            }
+        } catch (TelegramApiException e) {
+            throw new IllegalStateException("Failed to remove message", e);
+        }
+    }
+
+    /**
+     * Формує клавіатуру під повідомленням з одним рядком на кнопку.
+     *
+     * @param buttons кнопки у порядку показу
+     * @return клавіатура Telegram
+     */
+    private InlineKeyboardMarkup inlineKeyboard(List<Button> buttons) {
+        var keyboard = InlineKeyboardMarkup.builder();
+
+        for (Button button : buttons) {
+            keyboard.keyboardRow(new InlineKeyboardRow(
+                    InlineKeyboardButton.builder()
+                            .text(button.text())
+                            .callbackData(button.data())
+                            .build()
+            ));
+        }
+
+        return keyboard.build();
+    }
+
+    /**
+     * Підтверджує натискання через {@link AnswerCallbackQuery}.
+     *
+     * @param callbackId ідентифікатор запиту Telegram
+     * @throws IllegalStateException якщо Telegram не прийняв підтвердження
+     */
+    @Override
+    public void answerCallback(String callbackId, String hint) {
+        try {
+            client.execute(AnswerCallbackQuery.builder()
+                    .callbackQueryId(callbackId)
+                    .text(hint)
+                    .build());
+        } catch (TelegramApiException e) {
+            throw new IllegalStateException("Failed to answer callback", e);
         }
     }
 

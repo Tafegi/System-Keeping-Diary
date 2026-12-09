@@ -1,32 +1,31 @@
 package com.diary.bot.command;
 
 import com.diary.bot.IncomingMessage;
-import com.diary.bot.MessageGateway;
-
+import com.diary.bot.ChatUi;
+import com.diary.bot.EntryMenu;
 /**
  * Обробляє команду {@code /start}.
  *
- * <p>Надсилає в чат привітання та коротку інструкцію для двох дій щоденника:
- * створення запису через {@code /new} і перегляду записів через {@code /list}.
- * Додає кнопки «Створити запис» і «Мої записи».
+ * <p>Показує головне меню: «Додати запис» запускає введення заголовка й тексту,
+ * а «Записи» відкриває першу сторінку останніх записів у {@link EntryMenu}.
  */
 public class StartCommand implements BotCommand {
 
     private static final String NAME = "/start";
     private static final String WELCOME_MESSAGE = """
-        Привіт! Я щоденник.
-        «Створити запис» — введи заголовок і текст окремими повідомленнями.
-        «Мої записи» — переглянь збережені записи.""";
+    Привіт! Я щоденник.
+    «Додати запис» — введи заголовок і текст окремими повідомленнями.
+    «Записи» — переглянь збережені записи.""";
 
-    private final MessageGateway gateway;
+    private final ChatUi ui;
 
     /**
      * Створює команду привітання користувача.
      *
-     * @param gateway засіб надсилання привітання в чат
+     * @param ui засіб надсилання привітання в чат
      */
-    public StartCommand(MessageGateway gateway) {
-        this.gateway = gateway;
+    public StartCommand(ChatUi ui) {
+        this.ui = ui;
     }
 
     /** @return назва команди {@code /start} */
@@ -42,11 +41,6 @@ public class StartCommand implements BotCommand {
      */
     @Override
     public void execute(IncomingMessage message) {
-        gateway.sendTextWithButtons(
-                message.chatId(),
-                WELCOME_MESSAGE,
-                NewEntryCommand.BUTTON_TEXT,
-                ListCommand.BUTTON_TEXT
-        );
+        ui.home(message.chatId(), WELCOME_MESSAGE);
     }
 }

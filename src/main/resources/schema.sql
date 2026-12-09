@@ -5,7 +5,11 @@ CREATE TABLE IF NOT EXISTS entry (
     content    TEXT         NOT NULL,
     entry_date DATE         NOT NULL,
     status     VARCHAR(20)  NOT NULL,
-    created_at TIMESTAMP    NOT NULL
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE
     );
+
+-- Повторний запуск оновлює вже наявну таблицю, не видаляючи записів.
+ALTER TABLE entry ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE;
 
 CREATE INDEX IF NOT EXISTS idx_entry_user_id ON entry (user_id);

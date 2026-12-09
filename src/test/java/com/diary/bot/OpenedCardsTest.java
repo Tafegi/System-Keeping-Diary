@@ -1,0 +1,200 @@
+package com.diary.bot;
+
+import com.diary.domain.DiaryEntry;
+import com.diary.service.EntryService;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class OpenedCardsTest {
+    record Screen(String text, List<MessageGateway.Button> buttons) {}
+
+    static final class Chat implements MessageGateway {
+        final Map<Integer, Screen> screens = new HashMap<>();
+        final Map<Integer, List<String>> keyboards = new HashMap<>();
+        int sequence;
+        int textEdits;
+        boolean rejectSnapshotButtons;
+        String toast;
+
+        @Override public int sendKeyboard(long chat, String text, String... labels) {
+            int id = sendMenu(chat, text, List.of());
+            keyboards.put(id, List.of(labels));
+            return id;
+        }
+        @Override public int sendMenu(long chat, String text, List<Button> buttons) {
+            screens.put(++sequence, new Screen(text, List.copyOf(buttons)));
+            return sequence;
+        }
+        @Override public int editMenu(long chat, int id, String text, List<Button> buttons) {
+            assertTrue(screens.containsKey(id));
+            screens.put(id, new Screen(text, List.copyOf(buttons)));
+            textEdits++;
+            return id;
+        }
+        @Override public void editButtons(long chat, int id, List<Button> buttons) {
+            assertFalse(keyboards.containsKey(id));
+            if (rejectSnapshotButtons && buttons.stream().anyMatch(b -> "snapshot:actions".equals(b.data()))) {
+                throw new IllegalStateException("The previous card cannot be edited");
+            }
+            screens.put(id, new Screen(screens.get(id).text(), List.copyOf(buttons)));
+        }
+        @Override public void hideMessage(long chat, int id) { screens.remove(id); }
+        @Override public void answerCallback(String id, String hint) { toast = hint; }
+        @Override public void sendText(long chat, String text) { fail("Зайве повідомлення: " + text); }
+        @Override public void sendFile(long chat, Path file) { fail(); }
+        @Override public void sendTextWithButtons(long chat, String text, String... labels) { fail(); }
+
+        void click(EntryMenu menu, int id, String label) {
+            Screen screen = screens.get(id);
+            String data = screen.buttons().stream().filter(b -> label.equals(b.text()))
+                    .findFirst().orElseThrow().data();
+            menu.callback(9, 9, id, screen.text(), "tap", data);
+        }
+    }
+
+    private static DiaryEntry entry(long id, String title, String body) {
+        return new DiaryEntry.Builder().id(id).userId(9).title(title).content(body)
+                .date(LocalDate.of(2026, 12, 8)).build();
+    }
+
+    @Test
+    void repeatEntriesButtonRemovesOnlyPreviousRequestAndPeriodPicker() {
+        var chat = new Chat();
+        var menu = new EntryMenu(mock(EntryService.class), chat);
+        int first = chat.sendMenu(9, "Записи", List.of());
+        var request = new IncomingMessage(9, 9, "Записи", first);
+        menu.navigate(request, () -> menu.execute(request));
+        int picker = chat.sequence;
+        int second = chat.sendMenu(9, "Записи", List.of());
+        var repeat = new IncomingMessage(9, 9, "Записи", second);
+        menu.navigate(repeat, () -> menu.execute(repeat));
+        assertFalse(chat.screens.containsKey(first));
+        assertFalse(chat.screens.containsKey(picker));
+        assertTrue(chat.screens.containsKey(second));
+        assertTrue(chat.screens.get(chat.sequence).buttons().stream().anyMatch(b -> b.text().equals("Період")));
+    }
+
+    @Test
+    void closingMenuOrListRemovesItsRequestButClosingCardKeepsIt() {
+        var chat = new Chat();
+        var service = mock(EntryService.class);
+        var menu = new EntryMenu(service, chat);
+        var entry = entry(10, "Ранок", "Текст");
+        when(service.findPage(9, 1, 0, 6)).thenReturn(List.of(entry));
+        when(service.findById(10, 9)).thenReturn(Optional.of(entry));
+        int request = chat.sendMenu(9, "Записи", List.of());
+        var first = new IncomingMessage(9, 9, "Записи", request);
+        menu.navigate(first, () -> menu.execute(first));
+        chat.click(menu, chat.sequence, "Період");
+        chat.click(menu, chat.sequence, "Закрити меню");
+        assertFalse(chat.screens.containsKey(request));
+
+        request = chat.sendMenu(9, "Записи", List.of());
+        var second = new IncomingMessage(9, 9, "Записи", request);
+        menu.navigate(second, () -> menu.execute(second));
+        int list = chat.sequence;
+        chat.click(menu, list, "Період");
+        chat.click(menu, list, "За сьогодні");
+        chat.click(menu, list, "Ранок");
+        assertTrue(chat.screens.get(chat.sequence).text().contains("Створено: "));
+        assertFalse(chat.screens.get(chat.sequence).text().contains("Остання зміна:"));
+        assertFalse(chat.screens.get(chat.sequence).buttons().stream().anyMatch(b -> b.text().equals("Прибрати")));
+        chat.click(menu, chat.sequence, "Дії");
+        chat.click(menu, chat.sequence, "Прибрати");
+        assertTrue(chat.screens.containsKey(request));
+        chat.click(menu, list, "Прибрати");
+        assertFalse(chat.screens.containsKey(request));
+    }
+
+    @Test
+    void savedUpdateStillShowsNewCardWhenEditingPreviousButtonsFails() {
+        var service = mock(EntryService.class);
+        var chat = new Chat();
+        var menu = new EntryMenu(service, chat);
+        var previous = entry(10, "Ранок", "Попередній опис");
+        var updated = entry(10, "Ранок", "Новий опис");
+        when(service.findById(10, 9)).thenReturn(Optional.of(previous), Optional.of(updated));
+        when(service.updateEntry(10, 9, "Ранок", "Новий опис")).thenReturn(true);
+
+        menu.startUpdate(new IncomingMessage(9, 9, "/edit"), 10, "Ранок", "Новий опис");
+        int oldCard = 1;
+        int draftPrompt = chat.sequence;
+        chat.rejectSnapshotButtons = true;
+        chat.click(menu, draftPrompt, "Зберегти");
+
+        verify(service, times(1)).updateEntry(10, 9, "Ранок", "Новий опис");
+        assertTrue(chat.screens.get(oldCard).text().contains("Попередній опис"));
+        String newestCard = chat.screens.get(chat.sequence).text();
+        assertTrue(newestCard.contains("Запис оновлено."));
+        assertTrue(newestCard.contains("Новий опис"));
+        assertFalse(chat.screens.containsKey(draftPrompt));
+        assertTrue(chat.keyboards.get(chat.sequence - 1).contains("Записи"));
+        assertFalse(menu.handleText(new IncomingMessage(9, 9, "Після збереження")));
+        assertNull(chat.toast);
+    }
+
+    @Test
+    void cardsSurviveNavigationAndOnlyChosenMessageIsHidden() {
+        var service = mock(EntryService.class);
+        var chat = new Chat();
+        var menu = new EntryMenu(service, chat);
+        var first = entry(10, "Ранок", "а".repeat(1800) + "Кінець опису");
+        var second = entry(11, "Вечір", "Другий опис");
+        when(service.findPage(9, 1, 0, 6)).thenReturn(List.of(first, second));
+        when(service.findById(10, 9)).thenReturn(Optional.of(first));
+        when(service.findById(11, 9)).thenReturn(Optional.of(second));
+
+        menu.execute(new IncomingMessage(9, 9, "Записи"));
+        chat.click(menu, 2, "Період");
+        chat.click(menu, 2, "За сьогодні");
+        chat.click(menu, 2, "Ранок");
+        assertTrue(chat.screens.containsKey(2));
+        assertTrue(chat.keyboards.get(1).contains("Записи"));
+        chat.click(menu, 3, "Продовження опису →");
+        String page = chat.screens.get(3).text();
+        assertTrue(page.endsWith("Кінець опису"));
+        chat.click(menu, 3, "Дії");
+        chat.click(menu, 3, "До списку");
+        assertEquals(page, chat.screens.get(3).text());
+        chat.click(menu, 2, "Вечір");
+        chat.click(menu, 5, "Дії");
+        chat.click(menu, 5, "Прибрати");
+        assertFalse(chat.screens.containsKey(5));
+        chat.click(menu, 4, "Прибрати");
+        assertFalse(chat.screens.containsKey(4));
+        assertTrue(chat.screens.containsKey(2));
+        chat.click(menu, 3, "Дії");
+        chat.click(menu, 3, "Редагувати");
+        chat.click(menu, 3, "Назад");
+        assertEquals(page, chat.screens.get(3).text());
+        chat.click(menu, 3, "Редагувати");
+        chat.click(menu, 3, "Змінити опис");
+        assertEquals(page, chat.screens.get(3).text());
+        menu.handleText(new IncomingMessage(9, 9, "Чернетка"));
+        var starts = new int[1];
+        menu.navigate(new IncomingMessage(9, 9, "/start"), () -> starts[0]++);
+        chat.click(menu, chat.sequence, "Продовжити введення");
+        assertEquals(0, starts[0]);
+        assertTrue(menu.handleText(new IncomingMessage(9, 9, "частина")));
+        menu.navigate(new IncomingMessage(9, 9, "/start"), () -> starts[0]++);
+        chat.click(menu, chat.sequence, "Відкинути чернетку");
+        assertEquals(1, starts[0]);
+        assertFalse(menu.handleText(new IncomingMessage(9, 9, "текст")));
+        assertEquals(page, chat.screens.get(3).text());
+        verify(service, never()).deleteEntry(anyLong(), anyLong());
+        verify(service, never()).changeContent(anyLong(), anyLong(), anyString());
+        var restarted = new EntryMenu(service, chat);
+        chat.click(restarted, 3, "Дії");
+        chat.click(restarted, 3, "Прибрати");
+        assertFalse(chat.screens.containsKey(3));
+    }
+}

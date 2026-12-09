@@ -1,0 +1,44 @@
+package com.diary.bot.command;
+
+import com.diary.bot.IncomingMessage;
+import com.diary.bot.EntryMenu;
+import com.diary.bot.MessageGateway;
+import com.diary.service.EntryService;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class EntryManagementCommandTest {
+
+    private final EntryService service = mock(EntryService.class);
+    private final MessageGateway gateway = mock(MessageGateway.class);
+
+    @Test
+    void delete_requiresConfirmation() {
+        DeleteEntryCommand command = new DeleteEntryCommand(service, gateway);
+
+        command.execute(new IncomingMessage(7, 70, "/delete 12"));
+        assertThrows(IllegalArgumentException.class,
+                () -> command.execute(new IncomingMessage(7, 70, "/delete 12 yes")));
+        verifyNoInteractions(service);
+
+        when(service.deleteEntry(12, 7)).thenReturn(true);
+        command.execute(new IncomingMessage(7, 70, "/delete 12 confirm"));
+
+        verify(service).deleteEntry(12, 7);
+        verify(gateway).sendText(70, "Запис видалено.");
+    }
+
+    @Test
+    void edit_preservesMultilineContentAndUsesSenderId() {
+        EntryMenu menu = mock(EntryMenu.class);
+        EditEntryCommand command = new EditEntryCommand(menu);
+        var message = new IncomingMessage(7, 70, "/edit 12 Назва\nОдин\nДва ");
+        command.execute(message);
+        verify(menu).startUpdate(message, 12, "Назва", "Один\nДва ");
+    }
+}

@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import static org.mockito.Mockito.times;
 
 import java.util.List;
 
@@ -82,7 +81,7 @@ class CommandRouterTest {
     void route_plainText_sendsHint() {
         router.route(message("привіт"));
 
-        verify(gateway).sendText(CHAT_ID, UNKNOWN_COMMAND_MESSAGE);
+        org.mockito.Mockito.verifyNoInteractions(gateway);
     }
 
 
@@ -120,55 +119,16 @@ class CommandRouterTest {
 
 
     @Test
-    void route_createButton_collectsTitleAndTextFromTheSameUser() {
+    void route_bothCreateButtonsStartTheNewCommand() {
+        router.route(message("Додати запис"));
         router.route(message("Створити запис"));
-        router.route(new IncomingMessage(2L, 200L, "Чужий заголовок"));
-        router.route(message("Заголовок"));
-
-        verify(gateway).sendText(CHAT_ID, "Введи заголовок запису.");
-        verify(gateway).sendText(CHAT_ID, "Тепер введи текст запису.");
-        verify(newCommand, never()).execute(any());
-
-        router.route(message("Перший рядок\nДругий рядок"));
-        router.route(message("Повторне повідомлення"));
-
-        verify(newCommand).execute(
-                message("/new Заголовок\nПерший рядок\nДругий рядок")
-        );
-        verify(gateway).sendText(CHAT_ID, UNKNOWN_COMMAND_MESSAGE);
+        verify(newCommand, org.mockito.Mockito.times(2)).execute(message("/new"));
     }
 
     @Test
-    void route_invalidTitleAndBlankText_keepTheCurrentStep() {
-        router.route(message("Створити запис"));
-        router.route(message("а".repeat(101)));
-        router.route(message("Два\nрядки"));
-        router.route(message("   "));
-
-        verify(gateway, times(3))
-                .sendText(CHAT_ID, "Введи заголовок в один рядок, до 100 символів.");
-
-        router.route(message("Заголовок"));
-        router.route(message("   "));
-
-        verify(newCommand, never()).execute(any());
-        verify(gateway).sendText(CHAT_ID, "Текст запису порожній. Надішли його ще раз.");
-
-        router.route(message("Текст"));
-
-        verify(newCommand).execute(message("/new Заголовок\nТекст"));
-    }
-
-    @Test
-    void route_listButton_cancelsPendingEntry() {
-        router.route(message("Створити запис"));
-        router.route(message("Заголовок"));
-
+    void route_legacyListButtonOpensList() {
         IncomingMessage list = message("Мої записи");
         router.route(list);
-        router.route(message("Текст"));
-
         verify(listCommand).execute(list);
-        verify(newCommand, never()).execute(any());
     }
 }

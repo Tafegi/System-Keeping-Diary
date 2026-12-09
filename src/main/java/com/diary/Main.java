@@ -1,6 +1,7 @@
 package com.diary;
 
 import com.diary.bot.CommandRouter;
+import com.diary.bot.ChatUi;
 import com.diary.bot.DiaryBot;
 import com.diary.bot.EntryFormatter;
 import com.diary.bot.MessageGateway;
@@ -15,6 +16,9 @@ import com.diary.service.EntryService;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
+import com.diary.bot.command.DeleteEntryCommand;
+import com.diary.bot.command.EditEntryCommand;
+import com.diary.bot.EntryMenu;
 
 import java.time.Clock;
 import java.util.List;
@@ -39,10 +43,11 @@ public class Main {
     public static void main(String[] args) throws Exception {
         String token = readToken();
         TelegramClient client = new OkHttpTelegramClient(token);
-        CommandRouter router = createRouter(new TelegramMessageGateway(client));
+        DiaryBot bot = createBot(new TelegramMessageGateway(client));
 
-        try (TelegramBotsLongPollingApplication application = new TelegramBotsLongPollingApplication()) {
-            application.registerBot(token, new DiaryBot(router));
+        try (TelegramBotsLongPollingApplication application =
+                     new TelegramBotsLongPollingApplication()) {
+            application.registerBot(token, bot);
             LOGGER.info("Bot started");
             Thread.currentThread().join();
         }
@@ -63,21 +68,32 @@ public class Main {
     }
 
     /**
-     * Створює сервіс щоденника та реєструє команди
-     * {@code /start}, {@code /new} і {@code /list}.
+     * Створює сервіс, меню записів і маршрутизатор із командами
+     * {@code /start}, {@code /new}, {@code /list}, {@code /entries},
+     * {@code /edit} і {@code /delete}.
      *
      * @param gateway засіб надсилання відповідей користувачу
-     * @return маршрутизатор із зареєстрованими командами
+     * @return бот із маршрутизатором текстових команд і меню для натискань кнопок
      * @throws IllegalStateException якщо файл конфігурації бази даних не вдалося прочитати
      */
-    private static CommandRouter createRouter(MessageGateway gateway) {
-        EntryRepository repository = new JdbcEntryRepository(DatabaseConnection.fromProperties());
-        EntryService service = new EntryService(repository, Clock.systemDefaultZone());
-        EntryFormatter formatter = new EntryFormatter();
+    private static DiaryBot createBot(MessageGateway gateway) {
+        EntryRepository repository =
+                new JdbcEntryRepository(DatabaseConnection.fromProperties());
 
-        return new CommandRouter(List.of(
-                new StartCommand(gateway),
-                new NewEntryCommand(service, formatter, gateway),
-                new ListCommand(service, formatter, gateway)), gateway);
+        EntryService service = new EntryService(repository, Clock.system(EntryService.DIARY_ZONE));
+        EntryFormatter formatter = new EntryFormatter();
+        ChatUi ui = new ChatUi(gateway);
+        EntryMenu menu = new EntryMenu(service, gateway, ui);
+
+        CommandRouter router = new CommandRouter(List.of(
+                menu,
+                new StartCommand(ui),
+                new NewEntryCommand(menu),
+                new ListCommand(service, formatter, gateway),
+                new EditEntryCommand(menu),
+                new DeleteEntryCommand(service, gateway)
+        ), gateway);
+
+        return new DiaryBot(router, menu);
     }
 }
