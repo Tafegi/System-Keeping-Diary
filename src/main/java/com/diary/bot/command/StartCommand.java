@@ -2,12 +2,12 @@ package com.diary.bot.command;
 
 import com.diary.bot.IncomingMessage;
 import com.diary.bot.ChatUi;
-import com.diary.bot.EntryMenu;
+
 /**
  * Обробляє команду {@code /start}.
  *
  * <p>Показує головне меню: «Додати запис» запускає введення заголовка й тексту,
- * а «Записи» відкриває першу сторінку останніх записів у {@link EntryMenu}.
+ * «Останні» показує найновіші записи, а «Папки» відкриває список папок щоденника.
  */
 public class StartCommand implements BotCommand {
 
@@ -15,7 +15,8 @@ public class StartCommand implements BotCommand {
     private static final String WELCOME_MESSAGE = """
     Привіт! Я щоденник.
     «Додати запис» — введи заголовок і текст окремими повідомленнями.
-    «Записи» — переглянь збережені записи.""";
+    «Останні» — відкрий п’ять найновіших записів.
+    «Папки» — відкрий папку або вибери «Усі записи».""";
 
     private final ChatUi ui;
 
@@ -35,7 +36,7 @@ public class StartCommand implements BotCommand {
     }
 
     /**
-     * Надсилає привітання з підказкою та двома кнопками.
+     * Надсилає привітання з підказкою та головною клавіатурою.
      *
      * @param message повідомлення, з якого береться ідентифікатор чату
      */

@@ -12,6 +12,7 @@ import com.diary.bot.command.StartCommand;
 import com.diary.repository.DatabaseConnection;
 import com.diary.repository.EntryRepository;
 import com.diary.repository.JdbcEntryRepository;
+import com.diary.repository.JdbcFolderRepository;
 import com.diary.service.EntryService;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
@@ -77,16 +78,17 @@ public class Main {
      * @throws IllegalStateException якщо файл конфігурації бази даних не вдалося прочитати
      */
     private static DiaryBot createBot(MessageGateway gateway) {
-        EntryRepository repository =
-                new JdbcEntryRepository(DatabaseConnection.fromProperties());
+        var database = DatabaseConnection.fromProperties();
+        EntryRepository repository = new JdbcEntryRepository(database);
 
         EntryService service = new EntryService(repository, Clock.system(EntryService.DIARY_ZONE));
         EntryFormatter formatter = new EntryFormatter();
         ChatUi ui = new ChatUi(gateway);
-        EntryMenu menu = new EntryMenu(service, gateway, ui);
+        EntryMenu menu = new EntryMenu(service, gateway, ui, new JdbcFolderRepository(database));
 
         CommandRouter router = new CommandRouter(List.of(
                 menu,
+                menu.folders(),
                 new StartCommand(ui),
                 new NewEntryCommand(menu),
                 new ListCommand(service, formatter, gateway),

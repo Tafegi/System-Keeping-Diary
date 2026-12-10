@@ -47,7 +47,7 @@ public class CommandRouter {
 
     /**
      * Маршрутизує команди й натискання кнопок головного меню. «Додати запис» запускає введення,
-     * «Записи» відкриває першу сторінку останніх записів через {@code /entries}, а «Мої записи» залишається
+     * «🕘 Останні» відкриває першу сторінку останніх записів через {@code /entries}, а «Мої записи» залишається
      * сумісною назвою для {@code /list} зі старої клавіатури.
      *
      * @param message повідомлення користувача
@@ -111,10 +111,11 @@ public class CommandRouter {
      * @return назва команди або {@code null}, якщо напис не розпізнано
      */
     private String keyboardCommand(String text) {
-        if (NewEntryCommand.BUTTON_TEXT.equals(text) || "Створити запис".equals(text)) {
+        if (NewEntryCommand.BUTTON_TEXT.equals(text) || "Додати запис".equals(text) || "Створити запис".equals(text)) {
             return NewEntryCommand.NAME;
         }
-        if (EntryMenu.BUTTON_TEXT.equals(text)) {
+        if (FolderMenu.BUTTON.equals(text)) return "/folders";
+        if (EntryMenu.isEntriesButton(text)) {
             return EntryMenu.NAME;
         }
         if (ListCommand.BUTTON_TEXT.equals(text)) {
@@ -130,7 +131,7 @@ public class CommandRouter {
      * @return чи є повідомлення відомою нижньою кнопкою або {@code /start} без аргументів
      */
     boolean isMainMenuAction(IncomingMessage message) {
-        return keyboardCommand(message.text()) != null
+        return keyboardCommand(message.text()) != null || "/folders".equals(message.command())
                 || ("/start".equals(message.command()) && message.arguments().isEmpty());
     }
 }

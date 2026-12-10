@@ -33,11 +33,13 @@ public class JdbcEntryRepository implements EntryRepository {
     private static final String COLUMN_CREATED_AT = "created_at";
 
     private static final String INSERT_SQL =
-            "INSERT INTO entry (user_id, title, content, entry_date, status, created_at) "
-                    + "VALUES (?, ?, ?, ?, ?, ?)";
+            "INSERT INTO entry (user_id, title, content, entry_date, status, created_at, folder_id) "
+                    + "SELECT ?, ?, ?, ?, ?, ?, CAST(? AS BIGINT) "
+                    + "WHERE CAST(? AS BIGINT) IS NULL OR EXISTS "
+                    + "(SELECT 1 FROM diary_folder WHERE id = ? AND user_id = ?)";
 
     private static final String SELECT_COLUMNS =
-            "SELECT id, user_id, title, content, entry_date, status, created_at, updated_at FROM entry ";
+            "SELECT id, user_id, title, content, entry_date, status, created_at, updated_at, folder_id FROM entry ";
 
     private static final String SELECT_BY_ID_SQL =
             SELECT_COLUMNS + "WHERE id = ? AND user_id = ?";
@@ -78,7 +80,9 @@ public class JdbcEntryRepository implements EntryRepository {
              PreparedStatement statement =
                      connection.prepareStatement(INSERT_SQL, Statement.RETURN_GENERATED_KEYS)) {
             bindEntryFields(statement, entry);
-            statement.executeUpdate();
+            if (statement.executeUpdate() == 0) {
+                throw new IllegalArgumentException("Папка вже недоступна. Обери інше місце збереження.");
+            }
             return copyWithId(entry, readGeneratedId(statement));
         } catch (SQLException e) {
             throw new RepositoryException("Failed to add entry for user " + entry.getUserId(), e);
@@ -267,7 +271,7 @@ public class JdbcEntryRepository implements EntryRepository {
     }
 
     /**
-     * Заповнює шість параметрів запиту INSERT у порядку стовпців таблиці.
+     * Заповнює поля запису та параметри перевірки власника папки.
      * Статус передає як назву значення enum, дату запису — як SQL DATE,
      * а час створення — як SQL TIMESTAMP.
      *
@@ -282,6 +286,10 @@ public class JdbcEntryRepository implements EntryRepository {
         statement.setDate(4, Date.valueOf(entry.getDate()));
         statement.setString(5, entry.getStatus().name());
         statement.setObject(6, entry.getCreatedAt());
+        statement.setObject(7, entry.getFolderId(), java.sql.Types.BIGINT);
+        statement.setObject(8, entry.getFolderId(), java.sql.Types.BIGINT);
+        statement.setObject(9, entry.getFolderId(), java.sql.Types.BIGINT);
+        statement.setLong(10, entry.getUserId());
     }
 
     /**
@@ -314,6 +322,7 @@ public class JdbcEntryRepository implements EntryRepository {
     private DiaryEntry mapRow(ResultSet row) throws SQLException {
         var updatedAt = row.getObject("updated_at", java.time.OffsetDateTime.class);
         return new DiaryEntry.Builder()
+                .folderId(row.getObject("folder_id", Long.class))
                 .updatedAt(updatedAt == null ? null : updatedAt.toInstant())
                 .id(row.getLong(COLUMN_ID))
                 .userId(row.getLong(COLUMN_USER_ID))
@@ -337,6 +346,7 @@ public class JdbcEntryRepository implements EntryRepository {
         return new DiaryEntry.Builder()
                 .id(id)
                 .userId(entry.getUserId())
+                .folderId(entry.getFolderId())
                 .title(entry.getTitle())
                 .content(entry.getContent())
                 .date(entry.getDate())

@@ -17,6 +17,7 @@ import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageTe
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageReplyMarkup;
 
+import org.telegram.telegrambots.meta.api.objects.MessageEntity;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -99,12 +100,12 @@ public class TelegramMessageGateway implements MessageGateway {
 
     /** {@inheritDoc} */
     @Override
-    public int sendKeyboard(long chatId, String text, String... buttonTexts) {
+    public int sendKeyboardRows(long chatId, String text, List<List<String>> rows) {
         org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard keyboard =
-                buttonTexts.length == 0
+                rows.isEmpty()
                 ? org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboardRemove.builder().removeKeyboard(true).build()
                 : ReplyKeyboardMarkup.builder()
-                .keyboardRow(new KeyboardRow(buttonTexts))
+                .keyboard(rows.stream().map(row -> new KeyboardRow(row.toArray(String[]::new))).toList())
                 .isPersistent(true)
                 .resizeKeyboard(true)
                 .build();
@@ -124,7 +125,7 @@ public class TelegramMessageGateway implements MessageGateway {
 
     /**
      * Додає кнопки під останньою частиною повідомлення. Кожна кнопка
-     * займає окремий рядок {@link InlineKeyboardMarkup}.
+     * починає рядок {@link InlineKeyboardMarkup}, якщо не вказано {@code sameRow}.
      *
      * @param chatId ідентифікатор чату призначення
      * @param text непорожній текст меню
@@ -147,6 +148,30 @@ public class TelegramMessageGateway implements MessageGateway {
                     .build()).getMessageId();
         } catch (TelegramApiException e) {
             throw new IllegalStateException("Failed to send menu", e);
+        }
+    }
+
+    @Override
+    public int card(long chat, Integer source, String text, int titleStart, int titleLength, List<Button> buttons) {
+        var title = MessageEntity.builder().type("bold").offset(titleStart).length(titleLength).build();
+        var markup = inlineKeyboard(buttons);
+        try {
+            if (source == null) {
+                return client.execute(SendMessage.builder().chatId(chat).text(text)
+                        .entities(List.of(title)).replyMarkup(markup).build()).getMessageId();
+            }
+            client.execute(EditMessageText.builder().chatId(chat).messageId(source).text(text)
+                    .entities(List.of(title)).replyMarkup(markup).build());
+            return source;
+        } catch (TelegramApiRequestException error) {
+            String reason = String.valueOf(error.getApiResponse()).toLowerCase(java.util.Locale.ROOT);
+            if (source != null && reason.contains("message is not modified")) return source;
+            if (source != null && (reason.contains("message to edit not found") || reason.contains("message can't be edited"))) {
+                return card(chat, null, text, titleStart, titleLength, buttons);
+            }
+            throw new IllegalStateException("Failed to display diary card", error);
+        } catch (TelegramApiException error) {
+            throw new IllegalStateException("Failed to display diary card", error);
         }
     }
 
@@ -222,13 +247,13 @@ public class TelegramMessageGateway implements MessageGateway {
     private InlineKeyboardMarkup inlineKeyboard(List<Button> buttons) {
         var keyboard = InlineKeyboardMarkup.builder();
 
+        InlineKeyboardRow row = null;
         for (Button button : buttons) {
-            keyboard.keyboardRow(new InlineKeyboardRow(
-                    InlineKeyboardButton.builder()
-                            .text(button.text())
-                            .callbackData(button.data())
-                            .build()
-            ));
+            if (row == null || !button.sameRow()) {
+                row = new InlineKeyboardRow();
+                keyboard.keyboardRow(row);
+            }
+            row.add(InlineKeyboardButton.builder().text(button.text()).callbackData(button.data()).build());
         }
 
         return keyboard.build();

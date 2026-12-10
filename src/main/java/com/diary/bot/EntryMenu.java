@@ -3,6 +3,8 @@ package com.diary.bot;
 import com.diary.bot.command.BotCommand;
 import com.diary.domain.DiaryEntry;
 import com.diary.service.EntryService;
+import com.diary.repository.FolderRepository;
+import java.util.function.IntConsumer;
 
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -22,10 +24,15 @@ import java.util.logging.Logger;
  * можуть працювати після перезапуску, оскільки містять ідентифікатор запису.
  * Доступ до самого запису перевіряється за ідентифікатором власника.
  */
-public final class EntryMenu implements BotCommand {
+public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
 
     public static final String NAME = "/entries";
     public static final String BUTTON_TEXT = "Записи";
+    public static final String RECENT_BUTTON = "🕘 Останні";
+
+    static boolean isEntriesButton(String text) {
+        return RECENT_BUTTON.equals(text) || BUTTON_TEXT.equals(text);
+    }
 
     private static final DateTimeFormatter CARD_TIME = DateTimeFormatter.ofPattern("dd.MM.uuuu 'о' HH:mm");
     private static final int PAGE_SIZE = 5;
@@ -34,10 +41,24 @@ public final class EntryMenu implements BotCommand {
 
     private final Map<Long, Integer> lastEntriesButtonMessages = new HashMap<>();
     private final ChatUi ui;
+    private final FolderMenu folders;
     private final EntryService service;
     private final MessageGateway gateway;
     private static final MessageGateway.Button HIDE = new MessageGateway.Button("Прибрати", "hide");
     private record ListMessage(long chat, int id) {}
+    private final Map<ListMessage, List<Integer>> continuations = new HashMap<>();
+
+    private record ReadingPosition(long owner, int card, long entry, int offset) {}
+    private final Map<ListMessage, ReadingPosition> lastParts = new HashMap<>();
+
+    private void removeContinuations(long chat, int source) {
+        var parts = continuations.remove(new ListMessage(chat, source));
+        if (parts == null) return;
+        lastParts.remove(new ListMessage(chat, parts.getLast()));
+        parts.forEach(id -> ui.remove(chat, id));
+    }
+
+    private final Map<ListMessage, Session> deletePrompts = new HashMap<>();
     private final Map<ListMessage, Session> lists = new HashMap<>();
     private final Map<Long, Session> sessions = new HashMap<>(); // список або створення
     private final Map<Long, Session> editors = new HashMap<>();  // активні кнопки однієї картки
@@ -49,9 +70,46 @@ public final class EntryMenu implements BotCommand {
 
     /** Створює меню зі спільним для команд контролером клавіатури. */
     public EntryMenu(EntryService service, MessageGateway gateway, ChatUi ui) {
+        this(service, gateway, ui, null);
+    }
+
+    public EntryMenu(EntryService service, MessageGateway gateway, ChatUi ui, FolderRepository repository) {
+        this.folders = repository == null ? null : new FolderMenu(repository, this, gateway, ui);
         this.ui = ui;
         this.service = service;
         this.gateway = gateway;
+    }
+
+    public FolderMenu folders() { return java.util.Objects.requireNonNull(folders); }
+
+    private String location(long user, Long folder) {
+        return folder == null ? FolderMenu.UNFILED : folders().location(user, folder);
+    }
+
+    @Override public void closeFolderLists(long user, long chat) {
+        // «Усі записи» передає повідомлення з FolderMenu до списку періодів.
+        for (Session list : List.copyOf(lists.values())) {
+            if (list.user == user && list.chat == chat && list.returnToFolders != null) list.hide();
+        }
+        Session current = sessions.get(user);
+        if (current != null && current.chat == chat && current.returnToFolders != null) current.hide();
+    }
+
+    @Override public void showCard(long user, long chat, long id) {
+        DiaryEntry entry = service.findById(id, user)
+                .orElseThrow(() -> new IllegalArgumentException("Запис уже недоступний."));
+        new Session(user, chat).detail(entry, 0, "");
+    }
+
+    @Override public void showAll(long user, long chat, int source, IntConsumer returnToFolders) {
+        Session browser = sessionFor(new IncomingMessage(user, chat, NAME));
+        browser.messageId = source;
+        browser.returnToFolders = returnToFolders;
+        browser.list(0, 0);
+    }
+
+    @Override public void startInFolder(long user, long chat, Long folder) {
+        startCreation(new IncomingMessage(user, chat, "/new"), null, null, folder);
     }
 
     /** {@inheritDoc} */
@@ -64,8 +122,13 @@ public final class EntryMenu implements BotCommand {
     @Override
     public void execute(IncomingMessage message) {
         ui.ensureHome(message.chatId());
+        if (RECENT_BUTTON.equals(message.text())) {
+            for (Session list : List.copyOf(lists.values())) {
+                if (list.user == message.userId() && list.chat == message.chatId()) list.hide();
+            }
+        }
         Session browser = sessionFor(message);
-        if (BUTTON_TEXT.equals(message.text())) browser.entriesRequestId = message.messageId();
+        if (isEntriesButton(message.text())) browser.entriesRequestId = message.messageId();
         browser.list(0, 0);
         browser.initialList = true;
     }
@@ -82,11 +145,17 @@ public final class EntryMenu implements BotCommand {
 
     /** Відкриває чернетку: запитує назву або переходить до опису, якщо назву передано. */
     public void startCreation(IncomingMessage message, String title, String firstPart) {
+        startCreation(message, title, firstPart, null);
+    }
+
+    private void startCreation(IncomingMessage message, String title, String firstPart, Long folder) {
         Session session = sessionFor(message);
+        session.destination = folder;
+        session.destinationLabel = location(session.user, folder);
         ui.clearHome(message.chatId());
         session.remember(message);
         if (title == null) {
-            session.titlePrompt = ui.askTitle(session.chat);
+            session.titlePrompt = ui.askTitle(session.chat, session.destinationLabel);
             session.field = Field.NEW_TITLE;
         } else {
             session.beginBody(Field.NEW_CONTENT, title, firstPart);
@@ -136,6 +205,22 @@ public final class EntryMenu implements BotCommand {
     /** Перевіряє джерело натискання й обробляє дію; повертає необов’язкову підказку. */
     private String press(long user, long chat, int source, String visibleText, String data) {
         if (data == null) return null;
+        var sourceKey = new ListMessage(chat, source);
+        Session prompt = deletePrompts.get(sourceKey);
+        if (prompt != null) {
+            Runnable choice = prompt.actions.get(data);
+            if (prompt.user == user && choice != null) {
+                if (activeInput(user) != null) return "Спочатку заверши або скасуй поточне введення.";
+                choice.run();
+                deletePrompts.remove(sourceKey);
+            }
+            return null;
+        }
+        if ("collapse".equals(data)) {
+            var reading = lastParts.get(new ListMessage(chat, source));
+            if (reading == null || reading.owner() != user) return "Цю розгорнуту картку вже закрито.";
+            return press(user, chat, reading.card(), "", "card:" + reading.entry() + ":" + reading.offset() + ":view");
+        }
         Session browser = sessions.get(user);
         Session editor = editors.get(user);
         Session list = lists.get(new ListMessage(chat, source));
@@ -146,7 +231,7 @@ public final class EntryMenu implements BotCommand {
             input.clearConfirmation();
             if ("discard".equals(data)) {
                 input.cancel();
-                action.run();
+                if (action != null) action.run();
             }
             return null;
         }
@@ -157,13 +242,20 @@ public final class EntryMenu implements BotCommand {
         if (data.startsWith("draft:")) {
             if (input == null || input.chat != chat || input.body == null
                     || !Integer.valueOf(source).equals(input.prompt)) return null;
-            input.clearConfirmation();
-            if ("draft:save".equals(data)) input.saveBody();
-            if ("draft:cancel".equals(data)) input.cancel();
+            if ("draft:save".equals(data)) {
+                input.clearConfirmation();
+                input.saveBody();
+            }
+            if ("draft:cancel".equals(data)) input.requestCancel();
             return null;
         }
         if (HIDE.data().equals(data)) {
-            if (matches(input, chat, source)) input.cancel();
+            removeContinuations(chat, source);
+            if (folders != null) folders.cardHidden(user, source);
+            if (matches(input, chat, source)) {
+                input.requestCancel();
+                return null;
+            }
             if (list != null) {
                 list.hide();
                 return null;
@@ -181,6 +273,8 @@ public final class EntryMenu implements BotCommand {
             }
             return "Спочатку заверши або скасуй поточне введення.";
         }
+        if (folders != null && data.startsWith("folder:")) return folders.press(user, chat, source, data);
+        if (folders != null && folders.isNaming(user)) return "Заверши введення назви або натисни «Скасувати».";
         if (data.startsWith("card:")) {
             if (matches(editor, chat, source)) return null;
             String[] parts = data.split(":", -1);
@@ -194,17 +288,33 @@ public final class EntryMenu implements BotCommand {
             Session card = new Session(user, chat);
             card.messageId = source;
             card.entryId = id;
-            card.offset = offset;
+            card.offset = CardText.start(result.get().getContent(), offset);
+            card.cardEntry = result.get();
             card.lastText = visibleText;
             if (editor != null && !matches(editor, chat, source)) {
                 // Не залишаємо застаріле меню вибору поля в попередній картці.
                 editor.open(editor.entryId);
             }
-            switch (parts[3]) {
+            String action = parts[3];
+            if ("full-edit".equals(action) || "full-move".equals(action)) {
+                card.detail(result.get(), card.offset, "");
+                action = action.substring(5);
+            }
+            switch (action) {
+                case "edge-first" -> { return "Це перша сторінка."; }
+                case "edge-last" -> { return "Це остання сторінка."; }
+                case "folder" -> folders().openContaining(user, chat, result.get().getFolderId());
+                case "expand" -> card.expand();
+                case "expanded-actions" -> card.actionButtons(true);
+                case "expanded-close" -> gateway.editButtons(chat, source, card.fullButtons());
+                case "move" -> {
+                    card.detail(result.get(), card.offset, "");
+                    folders().pick(user, chat, id, card.messageId, () -> card.open(id));
+                }
                 case "view" -> card.detail(result.get(), offset, "");
                 case "actions" -> card.actionMenu();
                 case "edit" -> card.edit();
-                case "delete" -> card.confirmDelete();
+                case "delete", "full-delete" -> card.confirmDelete("full-delete".equals(action));
                 case "list" -> card.backToList("");
                 default -> { }
             }
@@ -241,6 +351,17 @@ public final class EntryMenu implements BotCommand {
      * @return {@code true}, якщо активне введення обробило текст або команду збереження чи скасування
      */
     public boolean handleText(IncomingMessage message) {
+        if (folders != null && folders.isNaming(message.userId())) {
+            try {
+                return folders.acceptName(message);
+            } catch (IllegalArgumentException e) {
+                folders.nameError(message.userId(), e.getMessage());
+            } catch (RuntimeException e) {
+                LOG.log(Level.WARNING, "Folder input failed", e);
+                folders.nameError(message.userId(), CommandRouter.GENERIC_ERROR_MESSAGE);
+            }
+            return true;
+        }
         Session session = editors.get(message.userId());
         if (session == null || session.field == null) session = sessions.get(message.userId());
 
@@ -250,10 +371,13 @@ public final class EntryMenu implements BotCommand {
 
         if (session.field == null) return false;
         try {
-            if (session.confirmation != null) session.clearConfirmation();
+            if (!ChatUi.CANCEL.equals(message.text())) session.clearConfirmation();
             if (ChatUi.CANCEL.equals(message.text())) {
                 ui.remove(session.chat, message.messageId());
-                session.cancel();
+                session.requestCancel();
+            } else if (ChatUi.SAVE.equals(message.text()) && session.field == Field.NEW_TITLE) {
+                ui.remove(session.chat, message.messageId());
+                session.hint("Спочатку введи назву запису.");
             } else if (ChatUi.SAVE.equals(message.text()) && session.body != null) {
                 ui.remove(session.chat, message.messageId());
                 session.saveBody();
@@ -277,7 +401,9 @@ public final class EntryMenu implements BotCommand {
     }
 
     /** Підпис кнопки та дія, доступна лише на екрані, де її створено. */
-    private record Choice(String label, Runnable action) {}
+    private record Choice(String label, Runnable action, boolean sameRow) {
+        Choice(String label, Runnable action) { this(label, action, false); }
+    }
 
     /** Формує підпис з датою, крім списку «За сьогодні», де дата однакова. */
     private static String entryButtonLabel(DiaryEntry entry, int period) {
@@ -290,10 +416,11 @@ public final class EntryMenu implements BotCommand {
 
     /** Виконує перехід або запитує підтвердження, якщо є незбережене введення. */
     void navigate(IncomingMessage message, Runnable action) {
-        if (BUTTON_TEXT.equals(message.text()) && message.messageId() != null) {
+        if (isEntriesButton(message.text()) && message.messageId() != null) {
             Integer previous = lastEntriesButtonMessages.put(message.chatId(), message.messageId());
             if (!message.messageId().equals(previous)) ui.remove(message.chatId(), previous);
         }
+        if (folders != null) folders.leaveInput(message.userId());
         Session active = activeInput(message.userId());
         if (active != null) active.confirmExit(action);
         else {
@@ -313,6 +440,9 @@ public final class EntryMenu implements BotCommand {
 
     /** Стан одного списку, картки або операції введення для власника і чату. */
     private final class Session {
+        Long destination;
+        String destinationLabel;
+        IntConsumer returnToFolders;
         final long user;
         final long chat;
 
@@ -329,6 +459,7 @@ public final class EntryMenu implements BotCommand {
         StringBuilder body;
         long entryId;
         int offset;
+        DiaryEntry cardEntry;
         String tapHint;
         Field field;
         Integer keyboardPrompt;
@@ -346,11 +477,11 @@ public final class EntryMenu implements BotCommand {
 
         /** Додає підтвердження й відкладає перехід до рішення користувача. */
         void confirmExit(Runnable action) {
-            clearConfirmation();
-            confirmation = gateway.sendMenu(chat, "Відкинути незбережені зміни?",
-                    List.of(new MessageGateway.Button("Продовжити введення", "continue"),
-                            new MessageGateway.Button("Відкинути чернетку", "discard")));
             pending = action;
+            if (confirmation != null) return;
+            confirmation = gateway.sendMenu(chat, "Відкинути незбережені зміни?",
+                    List.of(new MessageGateway.Button("Продовжити запис", "continue"),
+                            new MessageGateway.Button("Відкинути чернетку", "discard", true)));
         }
 
         /** Прибирає підтвердження та скидає відкладений перехід. */
@@ -378,24 +509,42 @@ public final class EntryMenu implements BotCommand {
             clearConfirmation();
         }
 
-        /** Відкидає чернетку без запису в БД і відновлює нижню клавіатуру. */
+        /** Обидві кнопки скасування проходять однакову перевірку незбереженого введення. */
+        void requestCancel() {
+            if (title != null || (body != null && !body.isEmpty())) confirmExit(null);
+            else cancel();
+        }
+
         void cancel() {
-            if (entryId == 0) {
-                cleanDraftMessages();
-                hide();
-            } else {
-                clearPrompts();
-                open(entryId);
-            }
+            cleanDraftMessages();
+            if (entryId == 0) hide();
+            else open(entryId);
             ui.home(chat);
         }
 
         /** Показує дії картки, не змінюючи текст запису. */
         void actionMenu() {
-            controls(new Choice("Редагувати", this::edit), new Choice("Видалити", this::confirmDelete),
-                    new Choice("Прибрати", this::hide),
-                    new Choice("До списку", () -> { open(entryId); backToList(""); }),
-                    new Choice("Назад", () -> open(entryId)));
+            actionButtons(false);
+        }
+
+        void actionButtons(boolean full) {
+            // Leaving the field picker returns to stateless card buttons.
+            editors.remove(user, this);
+            gateway.editButtons(chat, messageId, actionRows(full));
+        }
+
+        List<MessageGateway.Button> actionRows(boolean full) {
+            String mode = full ? "full-" : "";
+            List<MessageGateway.Button> rows = new ArrayList<>();
+            rows.add(link("✏️ Редагувати", offset, mode + "edit"));
+            if (folders != null) {
+                rows.add(link("📁 Перемістити", offset, mode + "move", true));
+                rows.add(link("До папки", offset, "folder"));
+            }
+            rows.add(new MessageGateway.Button("Сховати з чату", HIDE.data(), folders != null));
+            rows.add(link("🗑 Видалити запис", offset, mode + "delete"));
+            rows.add(link("Закрити дії", offset, full ? "expanded-close" : "view"));
+            return rows;
         }
 
         /** Прив’язує сесію до власника й приватного чату. */
@@ -423,11 +572,22 @@ public final class EntryMenu implements BotCommand {
             for (Choice choice : choices) {
                 String key = UUID.randomUUID().toString();
                 next.put(key, choice.action());
-                buttons.add(new MessageGateway.Button(choice.label(), key));
+                buttons.add(new MessageGateway.Button(choice.label(), key, choice.sameRow()));
             }
 
-            if (periodList) buttons.add(HIDE);
-            else if (!buttonsOnly) {
+            if (returnToFolders != null) {
+                String back = UUID.randomUUID().toString();
+                next.put(back, () -> {
+                    lists.remove(new ListMessage(chat, messageId));
+                    sessions.remove(user, this);
+                    returnToFolders.accept(messageId);
+                });
+                buttons.add(new MessageGateway.Button("⬅️ До папок", back));
+                String close = UUID.randomUUID().toString();
+                next.put(close, this::hide);
+                buttons.add(new MessageGateway.Button("Закрити список", close));
+            } else if (periodList) buttons.add(HIDE);
+            else if (!buttonsOnly && entryId == 0) {
                 String close = UUID.randomUUID().toString();
                 next.put(close, this::hide);
                 buttons.add(new MessageGateway.Button("Закрити меню", close));
@@ -458,8 +618,8 @@ public final class EntryMenu implements BotCommand {
                 return;
             }
             if (field == Field.NEW_TITLE) {
-                Integer previous = prompt;
-                prompt = gateway.sendKeyboard(chat, text, ChatUi.CANCEL);
+                Integer previous = titlePrompt;
+                titlePrompt = gateway.sendKeyboard(chat, text, ChatUi.SAVE, ChatUi.CANCEL);
                 ui.remove(chat, previous);
                 return;
             }
@@ -539,7 +699,11 @@ public final class EntryMenu implements BotCommand {
                 case 30 -> "Записи за місяць";
                 default -> "Записи за весь час";
             };
-            String text = heading + (entries.isEmpty() ? "\nЗа цей період записів немає." : " · сторінка " + (number + 1));
+            String text = heading + " · сторінка " + (number + 1);
+            if (entries.isEmpty()) {
+                text = heading + (period == 0 ? "\nНатисни «✍️ Додати запис», щоб створити перший запис."
+                        : "\nЗа цей період записів немає.");
+            }
 
             Integer previous = messageId;
             periodList = true;
@@ -574,37 +738,89 @@ public final class EntryMenu implements BotCommand {
         void detail(DiaryEntry entry, int offset, String notice) {
             entryId = entry.getId();
             String content = entry.getContent();
-            offset = Math.min(offset, content.length());
-            if (offset == content.length() || (offset > 0 && Character.isLowSurrogate(content.charAt(offset)))) {
-                offset = 0;
-            }
-            this.offset = offset;
-            int end = offset;
-            for (int n = 0; n < 1800 && end < content.length(); n++) {
-                end += Character.charCount(content.codePointAt(end));
-            }
+            cardEntry = entry;
+            var page = CardText.pageAt(content, offset);
+            this.offset = page.start();
+            int end = page.end();
+            String pageText = content.substring(this.offset, end);
             List<MessageGateway.Button> buttons = new ArrayList<>();
-            if (offset > 0) buttons.add(link("← Початок опису", 0, "view"));
-            if (end < content.length()) buttons.add(link("Продовження опису →", end, "view"));
-            buttons.add(link("Дії", offset, "actions"));
+            if (page.total() > 1) {
+                pageText += "\n\nСторінка " + page.number() + " з " + page.total();
+                buttons.add(link("← Попередня", page.previous(), this.offset == 0 ? "edge-first" : "view"));
+                buttons.add(link("Наступна →", end, end == content.length() ? "edge-last" : "view", true));
+                buttons.add(link("📖 Показати весь запис", this.offset, "expand"));
+            }
+            buttons.add(link("⚙️ Дії", this.offset, "actions"));
+            Integer old = messageId;
+            drawCard(notice, pageText, buttons);
+            if (old != null) removeContinuations(chat, old);
+            finishInput();
+            editors.remove(user, this);
+        }
+
+        String heading(String notice) {
+            DiaryEntry entry = cardEntry;
             String prefix = notice.isEmpty() ? "" : notice + "\n\n";
             String timestamps = "Створено: " + CARD_TIME.format(entry.getCreatedAt());
             if (entry.getUpdatedAt() != null) {
                 timestamps += "\nОстання зміна: " + CARD_TIME.format(entry.getUpdatedAt().atZone(EntryService.DIARY_ZONE));
             }
-            display(prefix + entry.getTitle() + "\n" + timestamps + "\n\n"
-                    + content.substring(offset, end), buttons);
-            finishInput();
-            editors.remove(user, this);
+            String folder = entry.getFolderId() == null ? "Без папки" : location(user, entry.getFolderId());
+            return prefix + entry.getTitle() + "\n" + timestamps + "\n📁 Папка: " + folder + "\n\n";
+        }
+
+        void drawCard(String notice, String bodyText, List<MessageGateway.Button> buttons) {
+            drawWithHeading(heading(notice), notice.isEmpty() ? 0 : notice.length() + 2, bodyText, buttons);
+        }
+
+        void drawWithHeading(String heading, int titleStart, String bodyText, List<MessageGateway.Button> buttons) {
+            String text = heading + bodyText;
+            messageId = gateway.card(chat, messageId, text, titleStart, cardEntry.getTitle().length(), buttons);
+            lastText = text;
+        }
+
+        List<MessageGateway.Button> fullButtons() {
+            return List.of(link("Згорнути запис", offset, "view"), link("⚙️ Дії", offset, "expanded-actions"));
+        }
+
+        void expand() {
+            String content = cardEntry.getContent();
+            String header = heading("");
+            int firstEnd = CardText.chunkEnd(content, 0, CardText.MESSAGE_LIMIT - header.length());
+            String continuationHeader = "Продовження запису\n\n";
+            List<Integer> sent = new ArrayList<>();
+            int original = messageId;
+            try {
+                for (int start = firstEnd; start < content.length();) {
+                    int end = CardText.chunkEnd(content, start, CardText.MESSAGE_LIMIT - continuationHeader.length());
+                    var button = end == content.length() ? new MessageGateway.Button("Згорнути запис", "collapse") : HIDE;
+                    sent.add(gateway.sendMenu(chat, continuationHeader + content.substring(start, end), List.of(button)));
+                    start = end;
+                }
+                drawWithHeading(header, 0, content.substring(0, firstEnd), fullButtons());
+            } catch (RuntimeException error) {
+                sent.forEach(id -> ui.remove(chat, id));
+                throw error;
+            }
+            removeContinuations(chat, original);
+            if (!sent.isEmpty()) {
+                continuations.put(new ListMessage(chat, messageId), sent);
+                lastParts.put(new ListMessage(chat, sent.getLast()), new ReadingPosition(user, messageId, entryId, offset));
+            }
         }
 
         /** Створює кнопку картки з ідентифікатором запису, позицією та дією. */
         MessageGateway.Button link(String label, int position, String action) {
-            return new MessageGateway.Button(label, "card:" + entryId + ":" + position + ":" + action);
+            return link(label, position, action, false);
+        }
+
+        MessageGateway.Button link(String label, int position, String action, boolean sameRow) {
+            return new MessageGateway.Button(label, "card:" + entryId + ":" + position + ":" + action, sameRow);
         }
 
         /** Прибирає повідомлення екрана і пов’язаний стан, не видаляючи запис. */
         void hide() {
+            if (folders != null && entryId != 0 && messageId != null) folders.cardHidden(user, messageId);
             if (entriesRequestId != null && lastEntriesButtonMessages.remove(chat, entriesRequestId)) {
                 ui.remove(chat, entriesRequestId);
             }
@@ -645,15 +861,13 @@ public final class EntryMenu implements BotCommand {
                 throw new IllegalArgumentException("Введи назву одним рядком до "
                         + DiaryEntry.MAX_TITLE_LENGTH + " символів.");
             }
-            if (entryId == 0) {
-                Integer previousHint = prompt;
-                keyboardPrompt = ui.askBody(chat);
-                ui.remove(chat, previousHint);
-                prompt = null;
-            } else {
-                controls(new Choice(ChatUi.CANCEL, this::cancel));
-                keyboardPrompt = ui.askBody(chat);
+            if (entryId != 0) controls(new Choice(ChatUi.CANCEL, this::requestCancel));
+            if (titlePrompt == null) {
+                String caption = newTitle != null ? newTitle : cardEntry.getTitle();
+                keyboardPrompt = ui.draftKeyboard(chat, caption);
             }
+            ui.remove(chat, prompt);
+            prompt = null;
             field = mode;
             title = newTitle;
             body = new StringBuilder(initial);
@@ -664,7 +878,8 @@ public final class EntryMenu implements BotCommand {
         /** Показує кількість отриманих частин, підказку та дії чернетки. */
         void updateBodyPrompt(String hint) {
             String text = "Надішли текст одним або кількома повідомленнями. Коли закінчиш, натисни «Зберегти».";
-            if (partCount > 0) text += "\nОтримано частин: " + partCount;
+            if (destinationLabel != null) text += "\nМісце збереження: " + destinationLabel;
+            text += "\nОтримано частин: " + partCount;
             if (!hint.isEmpty()) text += "\n" + hint;
             var buttons = List.of(new MessageGateway.Button(ChatUi.SAVE, "draft:save"),
                     new MessageGateway.Button(ChatUi.CANCEL, "draft:cancel"));
@@ -699,16 +914,32 @@ public final class EntryMenu implements BotCommand {
                 return;
             }
             if (field == Field.NEW_CONTENT) {
-                DiaryEntry saved = service.createEntry(user, title, value);
+                DiaryEntry saved = destination == null ? service.createEntry(user, title, value)
+                        : service.createEntry(user, title, value, destination);
                 cleanDraftMessages();
                 finishInput();
                 sessions.remove(user, this);
-                detail(saved, 0, "Запис збережено.");
-                ui.home(chat);
+                restoreKeyboard("Запис збережено.");
+                if (folders != null) {
+                    try {
+                        folders.refresh(user, destination);
+                    } catch (RuntimeException error) {
+                        LOG.log(Level.WARNING, "Could not refresh folder after saving entry", error);
+                    }
+                }
+                detail(saved, 0, "");
             } else if (field == Field.CONTENT) {
                 afterUpdate(service.changeContent(entryId, user, value), "Опис змінено.");
             } else if (field == Field.REPLACE) {
                 afterUpdate(service.updateEntry(entryId, user, title, value), "Запис оновлено.");
+            }
+        }
+
+        void restoreKeyboard(String notice) {
+            try {
+                ui.home(chat, notice);
+            } catch (RuntimeException error) {
+                LOG.log(Level.WARNING, "Could not restore main keyboard", error);
             }
         }
 
@@ -730,14 +961,10 @@ public final class EntryMenu implements BotCommand {
                 messageId = null;
                 // Оновлення в БД уже виконано: збої другорядних дій не блокують нову картку.
                 updatePreviousCard(previousCard);
-                try {
-                    ui.home(chat);
-                } catch (RuntimeException e) {
-                    LOG.log(Level.WARNING, "Could not restore the main keyboard after update", e);
-                }
+                restoreKeyboard(notice);
                 try {
                     service.findById(entryId, user).ifPresentOrElse(
-                            entry -> detail(entry, 0, notice), this::missing);
+                            entry -> detail(entry, 0, ""), this::missing);
                 } finally {
                     // Стара сесія не повинна приймати введення навіть після збою доставки.
                     editors.remove(user, this);
@@ -752,22 +979,45 @@ public final class EntryMenu implements BotCommand {
             if (previousCard == null) return;
             try {
                 gateway.editButtons(chat, previousCard,
-                        List.of(new MessageGateway.Button("Дії", "snapshot:actions")));
+                        List.of(new MessageGateway.Button("⚙️ Дії", "snapshot:actions")));
             } catch (RuntimeException e) {
                 LOG.log(Level.WARNING, "Could not update the previous card after saving", e);
             }
         }
 
-        /** Запитує підтвердження перед видаленням запису. */
-        void confirmDelete() {
-            controls(
-                    new Choice("Так, видалити", this::delete),
-                    new Choice("Скасувати", () -> open(entryId)));
+        /** Прив’язує одноразовий вибір до картки й зберігає її режим читання. */
+        void confirmDelete(boolean full) {
+            String readingText = lastText;
+            int previous = messageId;
+            show("Видалити “" + cardEntry.getTitle() + "”? Цю дію не можна скасувати.",
+                    new Choice("Залишити запис", () -> {
+                        if (full) {
+                            int prompt = messageId;
+                            messageId = gateway.card(chat, prompt, readingText, 0, cardEntry.getTitle().length(), fullButtons());
+                            transferContinuations(prompt);
+                        } else {
+                            detail(cardEntry, offset, "");
+                        }
+                    }),
+                    new Choice("Видалити назавжди", this::delete, true));
+            transferContinuations(previous);
+            deletePrompts.put(new ListMessage(chat, messageId), this);
+        }
+
+        // Telegram може замінити недоступне для редагування повідомлення новим.
+        void transferContinuations(int previous) {
+            if (previous == messageId) return;
+            var parts = continuations.remove(new ListMessage(chat, previous));
+            if (parts != null) {
+                continuations.put(new ListMessage(chat, messageId), parts);
+                lastParts.put(new ListMessage(chat, parts.getLast()), new ReadingPosition(user, messageId, entryId, offset));
+            }
         }
 
         /** Видаляє запис власника й показує результат. */
         void delete() {
             boolean deleted = service.deleteEntry(entryId, user);
+            removeContinuations(chat, messageId);
             finishInput();
             editors.remove(user, this);
             if (deleted) {

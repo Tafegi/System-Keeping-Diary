@@ -17,7 +17,7 @@ import static org.mockito.Mockito.*;
 
 class EntryInputTest {
     private final EntryService service = mock(EntryService.class);
-    private final MessageGateway gateway = mock(MessageGateway.class);
+    private final MessageGateway gateway = mock(MessageGateway.class, CALLS_REAL_METHODS);
     private final EntryMenu menu = new EntryMenu(service, gateway);
     private final DiaryEntry entry = new DiaryEntry.Builder().id(10).userId(1)
             .title("Назва").content("Опис").date(LocalDate.of(2026, 12, 8)).build();
@@ -53,14 +53,16 @@ class EntryInputTest {
 
     @Test
     void titlePromptSurvivesCorrectionsAndAllDraftMessagesAreRemovedOnCancel() {
-        when(gateway.sendKeyboard(7, "Введи назву запису.", ChatUi.CANCEL)).thenReturn(50);
+        when(gateway.sendKeyboard(7, "Введи назву запису.\nМісце збереження: 📥 Без папки", ChatUi.SAVE, ChatUi.CANCEL)).thenReturn(50);
         menu.startCreation(new IncomingMessage(1, 7, "/new", 100), null, "");
         menu.handleText(new IncomingMessage(1, 7, "а".repeat(101), 101));
         menu.handleText(new IncomingMessage(1, 7, "Назва", 102));
         menu.handleText(new IncomingMessage(1, 7, "Один", 103));
         menu.handleText(new IncomingMessage(1, 7, "два", 104));
-        verify(gateway, never()).hideMessage(7, 50);
+        verify(gateway).hideMessage(7, 50);
         menu.handleText(new IncomingMessage(1, 7, ChatUi.CANCEL, 105));
+        verify(gateway, never()).hideMessage(7, 102);
+        press(key("Відкинути чернетку"));
         for (int id : List.of(50, 100, 101, 102, 103, 104, 105)) {
             verify(gateway).hideMessage(7, id);
         }
@@ -81,7 +83,7 @@ class EntryInputTest {
         assertFalse(menu.handleText(message("Зберегти")));
         verify(gateway, times(1)).hideMessage(7, 101);
         verify(service, times(2)).createEntry(1, "Назва", "а б");
-        verify(gateway).sendMenu(eq(7L), startsWith("Запис збережено."), anyList());
+        verify(gateway).sendMenu(eq(7L), startsWith("Назва\n"), anyList());
     }
 
     @Test
@@ -97,7 +99,7 @@ class EntryInputTest {
         when(service.createEntry(1, "Назва", "Опис")).thenReturn(entry);
         menu.handleText(message("Зберегти"));
         verify(service).createEntry(1, "Назва", "Опис");
-        verify(gateway).sendMenu(eq(7L), startsWith("Запис збережено."), anyList());
+        verify(gateway).sendMenu(eq(7L), startsWith("Назва\n"), anyList());
     }
 
     @Test
@@ -105,6 +107,7 @@ class EntryInputTest {
         menu.startCreation(message("/new"), "Назва", "Перша ");
         menu.handleText(message("друга"));
         menu.handleText(message("Скасувати"));
+        press(key("Відкинути чернетку"));
         assertFalse(menu.handleText(message("Зберегти")));
         verifyNoInteractions(service);
         assertFalse(menu.handleText(message("сторонній текст")));

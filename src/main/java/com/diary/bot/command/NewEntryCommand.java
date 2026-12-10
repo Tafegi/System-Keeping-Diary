@@ -6,7 +6,7 @@ import com.diary.bot.IncomingMessage;
 /** Готує чернетку й передає початок тексту зі скороченої команди /new. */
 public class NewEntryCommand implements BotCommand {
     public static final String NAME = "/new";
-    public static final String BUTTON_TEXT = "Додати запис";
+    public static final String BUTTON_TEXT = "✍️ Додати запис";
     private final EntryMenu menu;
 
     /**

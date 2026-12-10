@@ -2,6 +2,7 @@ package com.diary.bot;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import com.diary.bot.command.NewEntryCommand;
@@ -65,7 +66,8 @@ public final class ChatUi {
      */
     public void home(long chat, String text) {
         clearHome(chat);
-        homes.put(chat, gateway.sendKeyboard(chat, text, NewEntryCommand.BUTTON_TEXT, EntryMenu.BUTTON_TEXT));
+        homes.put(chat, gateway.sendKeyboardRows(chat, text, List.of(
+                List.of(NewEntryCommand.BUTTON_TEXT), List.of(EntryMenu.RECENT_BUTTON, FolderMenu.BUTTON))));
     }
     /**
      * Просить ввести назву і показує нижню кнопку скасування.
@@ -73,14 +75,16 @@ public final class ChatUi {
      * @param chat ідентифікатор приватного чату
      * @return ідентифікатор надісланого повідомлення
      */
-    int askTitle(long chat) { return gateway.sendKeyboard(chat, "Введи назву запису.", CANCEL); }
+    int askTitle(long chat, String location) {
+        return gateway.sendKeyboard(chat, "Введи назву запису.\nМісце збереження: " + location, SAVE, CANCEL);
+    }
     /**
      * Показує нижні кнопки збереження та скасування для опису.
      *
      * @param chat ідентифікатор приватного чату
      * @return ідентифікатор надісланого повідомлення
      */
-    int askBody(long chat) {
-        return gateway.sendKeyboard(chat, "Введення опису", SAVE, CANCEL);
+    int draftKeyboard(long chat, String title) {
+        return gateway.sendKeyboard(chat, "✍️ " + title, SAVE, CANCEL);
     }
 }

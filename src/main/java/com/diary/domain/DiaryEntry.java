@@ -24,8 +24,12 @@ public class DiaryEntry {
      */
     public static final long NOT_SAVED_ID = 0;
 
+    /** Ідентифікатор папки або null для розділу «Без папки». */
+    public Long getFolderId() { return folderId; }
+
     private final long id;
     private final long userId;
+    private final Long folderId;
     private final String title;
     private final String content;
     private final LocalDate date;
@@ -45,6 +49,7 @@ public class DiaryEntry {
         this.content = builder.content;
         this.date = builder.date;
         this.status = builder.status;
+        this.folderId = builder.folderId;
         this.createdAt = builder.createdAt;
         this.updatedAt = builder.updatedAt;
     }
@@ -118,7 +123,7 @@ public class DiaryEntry {
         if (o == null || getClass() != o.getClass()) return false;
 
         DiaryEntry that = (DiaryEntry) o;
-        return id == that.id && userId == that.userId && Objects.equals(title, that.title) && Objects.equals(content, that.content) && Objects.equals(date, that.date) && status == that.status && Objects.equals(createdAt, that.createdAt) && Objects.equals(updatedAt, that.updatedAt);
+        return id == that.id && userId == that.userId && Objects.equals(title, that.title) && Objects.equals(content, that.content) && Objects.equals(date, that.date) && status == that.status && Objects.equals(createdAt, that.createdAt) && Objects.equals(folderId, that.folderId) && Objects.equals(updatedAt, that.updatedAt);
     }
 
     /**
@@ -128,7 +133,7 @@ public class DiaryEntry {
      */
     @Override
     public int hashCode() {
-        return Objects.hash(id, userId, title, content, date, status, createdAt, updatedAt);
+        return Objects.hash(id, userId, title, content, date, status, createdAt, updatedAt, folderId);
     }
 
     /**
@@ -177,6 +182,12 @@ public class DiaryEntry {
 
         private long id = NOT_SAVED_ID;
         private long userId;
+        private Long folderId;
+
+        public Builder folderId(Long folderId) {
+            this.folderId = folderId;
+            return this;
+        }
         private String title;
         private String content;
         private LocalDate date;

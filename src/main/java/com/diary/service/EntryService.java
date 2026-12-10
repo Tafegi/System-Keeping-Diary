@@ -45,9 +45,15 @@ public class EntryService {
      *         дорівнює {@code null}, порожній чи містить лише пропуски
      */
     public DiaryEntry createEntry(long userId, String title, String content) {
+        return createEntry(userId, title, content, null);
+    }
+
+    /** Saves both the entry and its destination in one insert. */
+    public DiaryEntry createEntry(long userId, String title, String content, Long folderId) {
         LocalDateTime now = LocalDateTime.now(clock);
         DiaryEntry entry = new DiaryEntry.Builder()
                 .userId(userId)
+                .folderId(folderId)
                 .title(title)
                 .content(content)
                 .date(now.toLocalDate())

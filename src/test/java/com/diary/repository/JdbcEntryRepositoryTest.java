@@ -93,12 +93,15 @@ class JdbcEntryRepositoryTest {
         try (Connection connection = databaseConnection.getConnection();
              Statement statement = connection.createStatement()) {
             statement.execute("ALTER TABLE entry DROP COLUMN updated_at");
+            statement.execute("DROP INDEX idx_entry_folder");
+            statement.execute("ALTER TABLE entry DROP COLUMN folder_id");
             statement.execute(readSchema());
             statement.execute(readSchema());
         }
 
         var retained = repository.findById(original.getId(), USER_ID).orElseThrow();
         assertEquals(TITLE, retained.getTitle());
+        assertNull(retained.getFolderId());
         assertEquals(CONTENT, retained.getContent());
         assertNull(retained.getUpdatedAt());
         assertTrue(repository.findById(original.getId(), OTHER_USER_ID).isEmpty());
@@ -296,7 +299,7 @@ class JdbcEntryRepositoryTest {
     void menuFiltersPagesEditsAndDeletesSelectedEntry() {
         var clock = Clock.fixed(CREATED_AT.toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
         var service = new EntryService(repository, clock);
-        var gateway = mock(MessageGateway.class);
+        var gateway = mock(MessageGateway.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         var menu = new EntryMenu(service, gateway);
         var buttons = new ArrayList<MessageGateway.Button>();
 
@@ -370,8 +373,8 @@ class JdbcEntryRepositoryTest {
                 .editMenu(eq(USER_ID), eq(101), anyString(), anyList());
 
         click.accept(TITLE);
-        click.accept("Дії");
-        click.accept("Редагувати");
+        click.accept("⚙️ Дії");
+        click.accept("✏️ Редагувати");
         click.accept("Змінити назву");
         menu.handleText(new IncomingMessage(USER_ID, USER_ID, "Нова назва"));
 
@@ -379,8 +382,8 @@ class JdbcEntryRepositoryTest {
         assertEquals("Нова назва", renamed.getTitle());
         assertEquals(CONTENT, renamed.getContent());
 
-        click.accept("Дії");
-        click.accept("Редагувати");
+        click.accept("⚙️ Дії");
+        click.accept("✏️ Редагувати");
         click.accept("Змінити опис");
         String part = "абв".repeat(1500) + " ";
         menu.handleText(new IncomingMessage(USER_ID, USER_ID, part));
@@ -388,30 +391,31 @@ class JdbcEntryRepositoryTest {
         assertEquals(CONTENT, repository.findById(first.getId(), USER_ID).orElseThrow().getContent());
         menu.handleText(new IncomingMessage(USER_ID, USER_ID, "Зберегти"));
         org.mockito.Mockito.verify(gateway).sendMenu(eq(USER_ID),
-                org.mockito.ArgumentMatchers.startsWith("Опис змінено."), anyList());
-        click.accept("Продовження опису →");
+                org.mockito.ArgumentMatchers.contains("абв"), anyList());
+        click.accept("Наступна →");
 
         assertEquals(part + "/продовження\n🙂",
                 repository.findById(first.getId(), USER_ID).orElseThrow().getContent());
         assertFalse(repository.rename(first.getId(), OTHER_USER_ID, "Чуже"));
         assertFalse(repository.changeContent(first.getId(), OTHER_USER_ID, "Чуже"));
 
-        click.accept("Дії");
-        click.accept("Редагувати");
+        click.accept("⚙️ Дії");
+        click.accept("✏️ Редагувати");
         click.accept("Змінити опис");
         menu.handleText(new IncomingMessage(USER_ID, USER_ID, "Незбережений текст"));
         click.accept("Скасувати");
+        click.accept("Відкинути чернетку");
         assertEquals(part + "/продовження\n🙂", repository.findById(first.getId(), USER_ID).orElseThrow().getContent());
-        click.accept("Дії");
-        click.accept("Видалити");
-        String stale = buttons.getFirst().data();
-        click.accept("Скасувати");
+        click.accept("⚙️ Дії");
+        click.accept("🗑 Видалити запис");
+        String stale = buttons.getLast().data();
+        click.accept("Залишити запис");
         menu.callback(USER_ID, USER_ID, source.get(), TITLE, "old", stale);
         assertTrue(repository.findById(first.getId(), USER_ID).isPresent());
 
-        click.accept("Дії");
-        click.accept("Видалити");
-        click.accept("Так, видалити");
+        click.accept("⚙️ Дії");
+        click.accept("🗑 Видалити запис");
+        click.accept("Видалити назавжди");
         assertTrue(repository.findById(first.getId(), USER_ID).isEmpty());
         assertEquals(expectedLabels, buttons.stream().limit(5)
                 .map(MessageGateway.Button::text).toList());

@@ -1,6 +1,7 @@
 package com.diary.bot;
 
 import java.nio.file.Path;
+import java.util.List;
 
 /**
  * Визначає операції надсилання тексту, документів і кнопок клавіатури до чату.
@@ -42,9 +43,11 @@ public interface MessageGateway {
      * Кнопка під повідомленням.
      *
      * @param text напис, видимий користувачу
+     * @param sameRow додати кнопку до попереднього рядка
      * @param data ключ дії, який отримує бот
      */
-    record Button(String text, String data) {
+    record Button(String text, String data, boolean sameRow) {
+        public Button(String text, String data) { this(text, data, false); }
     }
 
     /**
@@ -69,6 +72,12 @@ public interface MessageGateway {
      */
     int editMenu(long chatId, int messageId, String text, java.util.List<Button> buttons);
 
+    /** Delivers one card, with a bold title specified in Telegram's UTF-16 offsets. */
+    default int card(long chat, Integer source, String text, int titleStart, int titleLength,
+                     java.util.List<Button> buttons) {
+        return source == null ? sendMenu(chat, text, buttons) : editMenu(chat, source, text, buttons);
+    }
+
     /**
      * Підтверджує Telegram отримання натискання кнопки під повідомленням.
      *
@@ -85,7 +94,12 @@ public interface MessageGateway {
      * @param labels написи, які Telegram надсилатиме як звичайний текст
      * @return ідентифікатор надісланого повідомлення
      */
-    int sendKeyboard(long chat, String text, String... labels);
+    default int sendKeyboard(long chat, String text, String... labels) {
+        return sendKeyboardRows(chat, text, labels.length == 0 ? List.of() : List.of(List.of(labels)));
+    }
+
+    /** Надсилає нижню клавіатуру з указаними рядками. Порожній список прибирає клавіатуру. */
+    int sendKeyboardRows(long chat, String text, List<List<String>> rows);
 
     /**
      * Замінює лише кнопки під повідомленням, не змінюючи його текст.

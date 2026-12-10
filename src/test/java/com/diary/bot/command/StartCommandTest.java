@@ -1,6 +1,7 @@
 package com.diary.bot.command;
 
-import com.diary.bot.EntryMenu;
+import com.diary.bot.FolderMenu;
+import java.util.List;
 import com.diary.bot.IncomingMessage;
 import com.diary.bot.MessageGateway;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,7 +21,8 @@ class StartCommandTest {
     private static final String WELCOME_MESSAGE = """
             Привіт! Я щоденник.
             «Додати запис» — введи заголовок і текст окремими повідомленнями.
-            «Записи» — переглянь збережені записи.""";
+            «Останні» — відкрий п’ять найновіших записів.
+            «Папки» — відкрий папку або вибери «Усі записи».""";
 
     @Mock
     private MessageGateway gateway;
@@ -41,11 +43,10 @@ class StartCommandTest {
     void execute_sendsWelcomeMessageToTheSameChat() {
         command.execute(new IncomingMessage(USER_ID, CHAT_ID, "/start"));
 
-        verify(gateway).sendKeyboard(
+        verify(gateway).sendKeyboardRows(
                 CHAT_ID,
                 WELCOME_MESSAGE,
-                NewEntryCommand.BUTTON_TEXT,
-                EntryMenu.BUTTON_TEXT
+                List.of(List.of(NewEntryCommand.BUTTON_TEXT), List.of("🕘 Останні", FolderMenu.BUTTON))
         );
     }
 }

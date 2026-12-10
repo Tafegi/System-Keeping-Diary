@@ -25,9 +25,9 @@ class OpenedCardsTest {
         boolean rejectSnapshotButtons;
         String toast;
 
-        @Override public int sendKeyboard(long chat, String text, String... labels) {
+        @Override public int sendKeyboardRows(long chat, String text, List<List<String>> rows) {
             int id = sendMenu(chat, text, List.of());
-            keyboards.put(id, List.of(labels));
+            keyboards.put(id, rows.stream().flatMap(List::stream).toList());
             return id;
         }
         @Override public int sendMenu(long chat, String text, List<Button> buttons) {
@@ -59,6 +59,34 @@ class OpenedCardsTest {
                     .findFirst().orElseThrow().data();
             menu.callback(9, 9, id, screen.text(), "tap", data);
         }
+    }
+
+    @Test
+    void telegramReceivesLiteralTitleWithBoldEntityAndCorrectInlineRows() {
+        var sent = new java.util.concurrent.atomic.AtomicReference<org.telegram.telegrambots.meta.api.methods.send.SendMessage>();
+        var client = mock(org.telegram.telegrambots.meta.generics.TelegramClient.class, call -> {
+            if (call.getArguments().length == 1 && call.getArgument(0) instanceof org.telegram.telegrambots.meta.api.methods.send.SendMessage request) {
+                sent.set(request);
+                var result = new org.telegram.telegrambots.meta.api.objects.message.Message();
+                result.setMessageId(17);
+                return result;
+            }
+            return org.mockito.Answers.RETURNS_DEFAULTS.answer(call);
+        });
+        var gateway = new TelegramMessageGateway(client);
+        String title = "📓 <Весна & літо>";
+        String text = title + "\n📁 Папка: Без папки\n\n<&> _текст_";
+        assertEquals(17, gateway.card(9, null, text, 0, title.length(), List.of(
+                new MessageGateway.Button("← Попередня", "prev"),
+                new MessageGateway.Button("Наступна →", "next", true),
+                new MessageGateway.Button("⚙️ Дії", "actions"))));
+        assertEquals(text, sent.get().getText());
+        var entity = sent.get().getEntities().getFirst();
+        assertEquals("bold", entity.getType());
+        assertEquals(0, entity.getOffset());
+        assertEquals(title.length(), entity.getLength());
+        var keyboard = (org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup) sent.get().getReplyMarkup();
+        assertEquals(List.of(2, 1), keyboard.getKeyboard().stream().map(List::size).toList());
     }
 
     private static DiaryEntry entry(long id, String title, String body) {
@@ -108,8 +136,8 @@ class OpenedCardsTest {
         assertTrue(chat.screens.get(chat.sequence).text().contains("Створено: "));
         assertFalse(chat.screens.get(chat.sequence).text().contains("Остання зміна:"));
         assertFalse(chat.screens.get(chat.sequence).buttons().stream().anyMatch(b -> b.text().equals("Прибрати")));
-        chat.click(menu, chat.sequence, "Дії");
-        chat.click(menu, chat.sequence, "Прибрати");
+        chat.click(menu, chat.sequence, "⚙️ Дії");
+        chat.click(menu, chat.sequence, "Сховати з чату");
         assertTrue(chat.screens.containsKey(request));
         chat.click(menu, list, "Прибрати");
         assertFalse(chat.screens.containsKey(request));
@@ -134,10 +162,10 @@ class OpenedCardsTest {
         verify(service, times(1)).updateEntry(10, 9, "Ранок", "Новий опис");
         assertTrue(chat.screens.get(oldCard).text().contains("Попередній опис"));
         String newestCard = chat.screens.get(chat.sequence).text();
-        assertTrue(newestCard.contains("Запис оновлено."));
+        assertEquals("Запис оновлено.", chat.screens.get(chat.sequence - 1).text());
         assertTrue(newestCard.contains("Новий опис"));
         assertFalse(chat.screens.containsKey(draftPrompt));
-        assertTrue(chat.keyboards.get(chat.sequence - 1).contains("Записи"));
+        assertTrue(chat.keyboards.get(chat.sequence - 1).contains(FolderMenu.BUTTON));
         assertFalse(menu.handleText(new IncomingMessage(9, 9, "Після збереження")));
         assertNull(chat.toast);
     }
@@ -158,31 +186,29 @@ class OpenedCardsTest {
         chat.click(menu, 2, "За сьогодні");
         chat.click(menu, 2, "Ранок");
         assertTrue(chat.screens.containsKey(2));
-        assertTrue(chat.keyboards.get(1).contains("Записи"));
-        chat.click(menu, 3, "Продовження опису →");
+        assertTrue(chat.keyboards.get(1).contains(FolderMenu.BUTTON));
+        chat.click(menu, 3, "Наступна →");
         String page = chat.screens.get(3).text();
-        assertTrue(page.endsWith("Кінець опису"));
-        chat.click(menu, 3, "Дії");
-        chat.click(menu, 3, "До списку");
+        assertTrue(page.endsWith("Кінець опису\n\nСторінка 2 з 2"));
+        chat.click(menu, 3, "⚙️ Дії");
+        chat.click(menu, 3, "Закрити дії");
         assertEquals(page, chat.screens.get(3).text());
         chat.click(menu, 2, "Вечір");
-        chat.click(menu, 5, "Дії");
-        chat.click(menu, 5, "Прибрати");
-        assertFalse(chat.screens.containsKey(5));
-        chat.click(menu, 4, "Прибрати");
+        chat.click(menu, 4, "⚙️ Дії");
+        chat.click(menu, 4, "Сховати з чату");
         assertFalse(chat.screens.containsKey(4));
         assertTrue(chat.screens.containsKey(2));
-        chat.click(menu, 3, "Дії");
-        chat.click(menu, 3, "Редагувати");
+        chat.click(menu, 3, "⚙️ Дії");
+        chat.click(menu, 3, "✏️ Редагувати");
         chat.click(menu, 3, "Назад");
         assertEquals(page, chat.screens.get(3).text());
-        chat.click(menu, 3, "Редагувати");
+        chat.click(menu, 3, "✏️ Редагувати");
         chat.click(menu, 3, "Змінити опис");
         assertEquals(page, chat.screens.get(3).text());
         menu.handleText(new IncomingMessage(9, 9, "Чернетка"));
         var starts = new int[1];
         menu.navigate(new IncomingMessage(9, 9, "/start"), () -> starts[0]++);
-        chat.click(menu, chat.sequence, "Продовжити введення");
+        chat.click(menu, chat.sequence, "Продовжити запис");
         assertEquals(0, starts[0]);
         assertTrue(menu.handleText(new IncomingMessage(9, 9, "частина")));
         menu.navigate(new IncomingMessage(9, 9, "/start"), () -> starts[0]++);
@@ -193,8 +219,8 @@ class OpenedCardsTest {
         verify(service, never()).deleteEntry(anyLong(), anyLong());
         verify(service, never()).changeContent(anyLong(), anyLong(), anyString());
         var restarted = new EntryMenu(service, chat);
-        chat.click(restarted, 3, "Дії");
-        chat.click(restarted, 3, "Прибрати");
+        chat.click(restarted, 3, "⚙️ Дії");
+        chat.click(restarted, 3, "Сховати з чату");
         assertFalse(chat.screens.containsKey(3));
     }
 }
