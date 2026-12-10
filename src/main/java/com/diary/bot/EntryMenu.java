@@ -43,6 +43,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
     private final FolderMenu folders;
     private final EntryService service;
     private final MessageGateway gateway;
+    private final ScreenRenderer renderer;
     private static final MessageGateway.Button HIDE = new MessageGateway.Button("Прибрати", CallbackData.HIDE);
     private record ListMessage(long chat, int id) {}
     private final Map<ListMessage, List<Integer>> continuations = new HashMap<>();
@@ -54,7 +55,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         var parts = continuations.remove(new ListMessage(chat, source));
         if (parts == null) return;
         lastParts.remove(new ListMessage(chat, parts.getLast()));
-        parts.forEach(id -> ui.remove(chat, id));
+        parts.forEach(id -> renderer.cleanup(chat, id));
     }
 
     private final Map<ListMessage, Session> deletePrompts = new HashMap<>();
@@ -77,6 +78,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         this.ui = ui;
         this.service = service;
         this.gateway = gateway;
+        this.renderer = new ScreenRenderer(gateway, ui);
     }
 
     public FolderMenu folders() { return java.util.Objects.requireNonNull(folders); }
@@ -235,7 +237,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             return null;
         }
         if (CallbackData.SNAPSHOT_ACTIONS.equals(data)) {
-            gateway.editButtons(chat, source, List.of(HIDE));
+            renderer.buttons(chat, source, List.of(HIDE));
             return null;
         }
         if (CallbackData.isDraft(data)) {
@@ -259,7 +261,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
                 list.hide();
                 return null;
             }
-            gateway.hideMessage(chat, source);
+            renderer.hide(chat, source);
             if (matches(browser, chat, source)) sessions.remove(user);
             if (matches(editor, chat, source)) editors.remove(user);
             return null;
@@ -304,7 +306,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
                 case FOLDER -> folders().openContaining(user, chat, result.get().getFolderId());
                 case EXPAND -> card.expand();
                 case EXPANDED_ACTIONS -> card.actionButtons(true);
-                case EXPANDED_CLOSE -> gateway.editButtons(chat, source, card.fullButtons());
+                case EXPANDED_CLOSE -> renderer.buttons(chat, source, card.fullButtons());
                 case MOVE -> {
                     card.detail(result.get(), card.offset, "");
                     folders().pick(user, chat, id, card.messageId, () -> card.open(id));
@@ -371,13 +373,13 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         try {
             if (!ChatUi.CANCEL.equals(message.text())) session.clearConfirmation();
             if (ChatUi.CANCEL.equals(message.text())) {
-                ui.remove(session.chat, message.messageId());
+                renderer.cleanup(session.chat, message.messageId());
                 session.requestCancel();
             } else if (ChatUi.SAVE.equals(message.text()) && session.field == Field.NEW_TITLE) {
-                ui.remove(session.chat, message.messageId());
+                renderer.cleanup(session.chat, message.messageId());
                 session.hint("Спочатку введи назву запису.");
             } else if (ChatUi.SAVE.equals(message.text()) && session.body != null) {
-                ui.remove(session.chat, message.messageId());
+                renderer.cleanup(session.chat, message.messageId());
                 session.saveBody();
             } else {
                 session.remember(message);
@@ -416,7 +418,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
     void navigate(IncomingMessage message, Runnable action) {
         if (isEntriesButton(message.text()) && message.messageId() != null) {
             Integer previous = lastEntriesButtonMessages.put(message.chatId(), message.messageId());
-            if (!message.messageId().equals(previous)) ui.remove(message.chatId(), previous);
+            if (!message.messageId().equals(previous)) renderer.cleanup(message.chatId(), previous);
         }
         if (folders != null) folders.leaveInput(message.userId());
         Session active = activeInput(message.userId());
@@ -477,32 +479,32 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         void confirmExit(Runnable action) {
             pending = action;
             if (confirmation != null) return;
-            confirmation = gateway.sendMenu(chat, "Відкинути незбережені зміни?",
+            confirmation = renderer.menu(chat, null, "Відкинути незбережені зміни?",
                     List.of(new MessageGateway.Button("Продовжити запис", CallbackData.CONTINUE),
                             new MessageGateway.Button("Відкинути чернетку", CallbackData.DISCARD, true)));
         }
 
         /** Прибирає підтвердження та скидає відкладений перехід. */
         void clearConfirmation() {
-            ui.remove(chat, confirmation);
+            renderer.cleanup(chat, confirmation);
             confirmation = null;
             pending = null;
         }
 
         /** Прибирає введені повідомлення й підказки поточної чернетки. */
         void cleanDraftMessages() {
-            inputs.forEach(id -> ui.remove(chat, id));
+            inputs.forEach(id -> renderer.cleanup(chat, id));
             inputs.clear();
-            ui.remove(chat, titlePrompt);
+            renderer.cleanup(chat, titlePrompt);
             titlePrompt = null;
             clearPrompts();
         }
 
         /** Прибирає підказки опису та запит підтвердження. */
         void clearPrompts() {
-            ui.remove(chat, keyboardPrompt);
+            renderer.cleanup(chat, keyboardPrompt);
             keyboardPrompt = null;
-            ui.remove(chat, prompt);
+            renderer.cleanup(chat, prompt);
             prompt = null;
             clearConfirmation();
         }
@@ -528,7 +530,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         void actionButtons(boolean full) {
             // Leaving the field picker returns to stateless card buttons.
             editors.remove(user, this);
-            gateway.editButtons(chat, messageId, actionRows(full));
+            renderer.buttons(chat, messageId, actionRows(full));
         }
 
         List<MessageGateway.Button> actionRows(boolean full) {
@@ -589,7 +591,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
                 next.put(close, this::hide);
                 buttons.add(new MessageGateway.Button("Закрити меню", close));
             }
-            if (buttonsOnly) gateway.editButtons(chat, messageId, buttons);
+            if (buttonsOnly) renderer.buttons(chat, messageId, buttons);
             else display(text, buttons);
             actions = next;
             lastButtons = buttons;
@@ -600,11 +602,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
 
         /** Надсилає новий екран або замінює вміст повідомлення екрана. */
         void display(String text, List<MessageGateway.Button> buttons) {
-            if (messageId == null) {
-                messageId = gateway.sendMenu(chat, text, buttons);
-            } else {
-                messageId = gateway.editMenu(chat, messageId, text, buttons);
-            }
+            messageId = renderer.menu(chat, messageId, text, buttons);
             lastText = text;
         }
 
@@ -616,8 +614,8 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             }
             if (field == Field.NEW_TITLE) {
                 Integer previous = titlePrompt;
-                titlePrompt = gateway.sendKeyboard(chat, text, ChatUi.SAVE, ChatUi.CANCEL);
-                ui.remove(chat, previous);
+                titlePrompt = renderer.keyboard(chat, text, ChatUi.SAVE, ChatUi.CANCEL);
+                renderer.cleanup(chat, previous);
                 return;
             }
             if (text.equals(lastText)) return;
@@ -772,7 +770,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
 
         void drawWithHeading(String heading, int titleStart, String bodyText, List<MessageGateway.Button> buttons) {
             String text = heading + bodyText;
-            messageId = gateway.card(chat, messageId, text, titleStart, cardEntry.getTitle().length(), buttons);
+            messageId = renderer.card(chat, messageId, text, titleStart, cardEntry.getTitle().length(), buttons);
             lastText = text;
         }
 
@@ -791,12 +789,12 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
                 for (int start = firstEnd; start < content.length();) {
                     int end = CardText.chunkEnd(content, start, CardText.MESSAGE_LIMIT - continuationHeader.length());
                     var button = end == content.length() ? new MessageGateway.Button("Згорнути запис", CallbackData.COLLAPSE) : HIDE;
-                    sent.add(gateway.sendMenu(chat, continuationHeader + content.substring(start, end), List.of(button)));
+                    sent.add(renderer.menu(chat, null, continuationHeader + content.substring(start, end), List.of(button)));
                     start = end;
                 }
                 drawWithHeading(header, 0, content.substring(0, firstEnd), fullButtons());
             } catch (RuntimeException error) {
-                sent.forEach(id -> ui.remove(chat, id));
+                sent.forEach(id -> renderer.cleanup(chat, id));
                 throw error;
             }
             removeContinuations(chat, original);
@@ -819,10 +817,10 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         void hide() {
             if (folders != null && entryId != 0 && messageId != null) folders.cardHidden(user, messageId);
             if (entriesRequestId != null && lastEntriesButtonMessages.remove(chat, entriesRequestId)) {
-                ui.remove(chat, entriesRequestId);
+                renderer.cleanup(chat, entriesRequestId);
             }
             if (periodList) lists.remove(new ListMessage(chat, messageId));
-            ui.remove(chat, messageId);
+            renderer.cleanup(chat, messageId);
             sessions.remove(user, this);
             editors.remove(user, this);
             finishInput();
@@ -863,7 +861,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
                 String caption = newTitle != null ? newTitle : cardEntry.getTitle();
                 keyboardPrompt = ui.draftKeyboard(chat, caption);
             }
-            ui.remove(chat, prompt);
+            renderer.cleanup(chat, prompt);
             prompt = null;
             field = mode;
             title = newTitle;
@@ -880,8 +878,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             if (!hint.isEmpty()) text += "\n" + hint;
             var buttons = List.of(new MessageGateway.Button(ChatUi.SAVE, CallbackData.DRAFT_SAVE),
                     new MessageGateway.Button(ChatUi.CANCEL, CallbackData.DRAFT_CANCEL));
-            prompt = prompt == null ? gateway.sendMenu(chat, text, buttons)
-                    : gateway.editMenu(chat, prompt, text, buttons);
+            prompt = renderer.menu(chat, prompt, text, buttons);
         }
 
         /** Обробляє назву або додає частину опису, не втрачаючи внутрішні переноси. */
@@ -975,7 +972,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         private void updatePreviousCard(Integer previousCard) {
             if (previousCard == null) return;
             try {
-                gateway.editButtons(chat, previousCard,
+                renderer.buttons(chat, previousCard,
                         List.of(new MessageGateway.Button("⚙️ Дії", CallbackData.SNAPSHOT_ACTIONS)));
             } catch (RuntimeException e) {
                 LOG.log(Level.WARNING, "Could not update the previous card after saving", e);
@@ -990,7 +987,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
                     new Choice("Залишити запис", () -> {
                         if (full) {
                             int prompt = messageId;
-                            messageId = gateway.card(chat, prompt, readingText, 0, cardEntry.getTitle().length(), fullButtons());
+                            messageId = renderer.card(chat, prompt, readingText, 0, cardEntry.getTitle().length(), fullButtons());
                             transferContinuations(prompt);
                         } else {
                             detail(cardEntry, offset, "");
