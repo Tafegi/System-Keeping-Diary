@@ -10,7 +10,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.function.LongConsumer;
 
 /** Browses a folder tree or picks a destination using the same screens. */
@@ -321,7 +320,7 @@ public final class FolderMenu implements BotCommand {
             void beside(String label, Runnable action) { button(label, action, true); }
 
             void button(String label, Runnable action, boolean sameRow) {
-                String key = "folder:" + UUID.randomUUID();
+                String key = CallbackData.folderKey();
                 buttons.add(new MessageGateway.Button(label, key, sameRow));
                 handlers.put(key, action);
             }
