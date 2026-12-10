@@ -151,15 +151,13 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
 
     private void startCreation(IncomingMessage message, String title, String firstPart, Long folder) {
         Session session = sessionFor(message);
-        session.destination = folder;
-        session.destinationLabel = location(session.user, folder);
+        session.draft.destination(folder, location(session.user, folder));
         ui.clearHome(message.chatId());
-        session.remember(message);
+        session.draft.remember(message);
         if (title == null) {
-            session.titlePrompt = ui.askTitle(session.chat, session.destinationLabel);
-            session.field = Field.NEW_TITLE;
+            session.draft.askTitle();
         } else {
-            session.beginBody(Field.NEW_CONTENT, title, firstPart);
+            session.draft.beginBody(DraftFlow.Field.NEW_CONTENT, title, firstPart);
         }
     }
 
@@ -170,8 +168,8 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
                 () -> new IllegalArgumentException("Запис недоступний."));
         Session card = new Session(message.userId(), message.chatId());
         card.detail(entry, 0, "");
-        card.remember(message);
-        card.beginBody(Field.REPLACE, title, firstPart);
+        card.draft.remember(message);
+        card.draft.beginBody(DraftFlow.Field.REPLACE, title, firstPart);
     }
 
     /**
@@ -227,13 +225,8 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         Session list = lists.get(new ListMessage(chat, source));
         if (list != null && list.user != user) return null;
         Session input = activeInput(user);
-        if (input != null && input.confirmation != null && input.confirmation == source && input.chat == chat) {
-            Runnable action = input.pending;
-            input.clearConfirmation();
-            if (CallbackData.DISCARD.equals(data)) {
-                input.cancel();
-                if (action != null) action.run();
-            }
+        if (input != null && input.draft.ownsConfirmation(source) && input.chat == chat) {
+            input.draft.decideExit(CallbackData.DISCARD.equals(data));
             return null;
         }
         if (CallbackData.SNAPSHOT_ACTIONS.equals(data)) {
@@ -241,20 +234,19 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             return null;
         }
         if (CallbackData.isDraft(data)) {
-            if (input == null || input.chat != chat || input.body == null
-                    || !Integer.valueOf(source).equals(input.prompt)) return null;
+            if (input == null || input.chat != chat || !input.draft.ownsPrompt(source)) return null;
             if (CallbackData.DRAFT_SAVE.equals(data)) {
-                input.clearConfirmation();
-                input.saveBody();
+                input.draft.clearConfirmation();
+                input.draft.saveBody();
             }
-            if (CallbackData.DRAFT_CANCEL.equals(data)) input.requestCancel();
+            if (CallbackData.DRAFT_CANCEL.equals(data)) input.draft.requestCancel();
             return null;
         }
         if (HIDE.data().equals(data)) {
             removeContinuations(chat, source);
             if (folders != null) folders.cardHidden(user, source);
             if (matches(input, chat, source)) {
-                input.requestCancel();
+                input.draft.requestCancel();
                 return null;
             }
             if (list != null) {
@@ -267,10 +259,10 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             return null;
         }
 
-        Session active = editor != null && editor.field != null ? editor : browser;
-        if (active != null && active.field != null && !matches(active, chat, source)) {
+        Session active = editor != null && editor.draft.active() ? editor : browser;
+        if (active != null && active.draft.active() && !matches(active, chat, source)) {
             if (CallbackData.requestsCardInputExit(data)) {
-                active.confirmExit(() -> press(user, chat, source, visibleText, data));
+                active.draft.confirmExit(() -> press(user, chat, source, visibleText, data));
             }
             return "Спочатку заверши або скасуй поточне введення.";
         }
@@ -325,7 +317,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         if (!matches(target, chat, source)) return null;
         var action = target.actions.get(data);
         if (action == null) return null;
-        if (target == browser && target.field == null) restoreIdleCard(user);
+        if (target == browser && !target.draft.active()) restoreIdleCard(user);
         action.run();
         String hint = target.tapHint;
         target.tapHint = null;
@@ -335,7 +327,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
     /** Повертає звичайні кнопки картки, якщо редагування тексту ще не почалося. */
     private void restoreIdleCard(long user) {
         Session editor = editors.get(user);
-        if (editor != null && editor.field == null) editor.open(editor.entryId);
+        if (editor != null && !editor.draft.active()) editor.open(editor.entryId);
     }
 
     /** Перевіряє, чи відповідає повідомлення екрану сесії в тому самому чаті. */
@@ -363,27 +355,27 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             return true;
         }
         Session session = editors.get(message.userId());
-        if (session == null || session.field == null) session = sessions.get(message.userId());
+        if (session == null || !session.draft.active()) session = sessions.get(message.userId());
 
         if (session == null || session.chat != message.chatId()) {
             return false;
         }
 
-        if (session.field == null) return false;
+        if (!session.draft.active()) return false;
         try {
-            if (!ChatUi.CANCEL.equals(message.text())) session.clearConfirmation();
+            if (!ChatUi.CANCEL.equals(message.text())) session.draft.clearConfirmation();
             if (ChatUi.CANCEL.equals(message.text())) {
                 renderer.cleanup(session.chat, message.messageId());
-                session.requestCancel();
-            } else if (ChatUi.SAVE.equals(message.text()) && session.field == Field.NEW_TITLE) {
+                session.draft.requestCancel();
+            } else if (ChatUi.SAVE.equals(message.text()) && session.draft.awaitingTitle()) {
                 renderer.cleanup(session.chat, message.messageId());
                 session.hint("Спочатку введи назву запису.");
-            } else if (ChatUi.SAVE.equals(message.text()) && session.body != null) {
+            } else if (ChatUi.SAVE.equals(message.text()) && session.draft.collectingBody()) {
                 renderer.cleanup(session.chat, message.messageId());
-                session.saveBody();
+                session.draft.saveBody();
             } else {
-                session.remember(message);
-                session.accept(message.text());
+                session.draft.remember(message);
+                session.draft.accept(message.text());
             }
         } catch (IllegalArgumentException e) {
             session.hint(e.getMessage());
@@ -396,10 +388,6 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
     }
 
     /** Крок введення: нова назва, новий опис або зміна полів наявного запису. */
-    private enum Field {
-        NEW_TITLE, NEW_CONTENT, TITLE, CONTENT, REPLACE
-    }
-
     /** Підпис кнопки та дія, доступна лише на екрані, де її створено. */
     private record Choice(String label, Runnable action, boolean sameRow) {
         Choice(String label, Runnable action) { this(label, action, false); }
@@ -422,7 +410,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         }
         if (folders != null) folders.leaveInput(message.userId());
         Session active = activeInput(message.userId());
-        if (active != null) active.confirmExit(action);
+        if (active != null) active.draft.confirmExit(action);
         else {
             Session browser = sessions.get(message.userId());
             if (browser != null && (!browser.periodList || browser.initialList)) browser.hide();
@@ -434,14 +422,13 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
     /** Повертає сесію, що зараз приймає текст, надаючи перевагу редагуванню. */
     private Session activeInput(long user) {
         Session current = editors.get(user);
-        if (current == null || current.field == null) current = sessions.get(user);
-        return current != null && current.field != null ? current : null;
+        if (current == null || !current.draft.active()) current = sessions.get(user);
+        return current != null && current.draft.active() ? current : null;
     }
 
     /** Стан одного списку, картки або операції введення для власника і чату. */
-    private final class Session {
-        Long destination;
-        String destinationLabel;
+    final class Session {
+        final DraftFlow draft;
         IntConsumer returnToFolders;
         final long user;
         final long chat;
@@ -455,73 +442,10 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         Integer messageId;
         String lastText;
         List<MessageGateway.Button> lastButtons = List.of();
-        String title;
-        StringBuilder body;
         long entryId;
         int offset;
         DiaryEntry cardEntry;
         String tapHint;
-        Field field;
-        Integer keyboardPrompt;
-        int partCount;
-        Integer titlePrompt;
-        Integer prompt;
-        Integer confirmation;
-        Runnable pending;
-        final List<Integer> inputs = new ArrayList<>();
-
-        /** Запам’ятовує повідомлення чернетки для прибирання після завершення. */
-        void remember(IncomingMessage message) {
-            if (message.messageId() != null) inputs.add(message.messageId());
-        }
-
-        /** Додає підтвердження й відкладає перехід до рішення користувача. */
-        void confirmExit(Runnable action) {
-            pending = action;
-            if (confirmation != null) return;
-            confirmation = renderer.menu(chat, null, "Відкинути незбережені зміни?",
-                    List.of(new MessageGateway.Button("Продовжити запис", CallbackData.CONTINUE),
-                            new MessageGateway.Button("Відкинути чернетку", CallbackData.DISCARD, true)));
-        }
-
-        /** Прибирає підтвердження та скидає відкладений перехід. */
-        void clearConfirmation() {
-            renderer.cleanup(chat, confirmation);
-            confirmation = null;
-            pending = null;
-        }
-
-        /** Прибирає введені повідомлення й підказки поточної чернетки. */
-        void cleanDraftMessages() {
-            inputs.forEach(id -> renderer.cleanup(chat, id));
-            inputs.clear();
-            renderer.cleanup(chat, titlePrompt);
-            titlePrompt = null;
-            clearPrompts();
-        }
-
-        /** Прибирає підказки опису та запит підтвердження. */
-        void clearPrompts() {
-            renderer.cleanup(chat, keyboardPrompt);
-            keyboardPrompt = null;
-            renderer.cleanup(chat, prompt);
-            prompt = null;
-            clearConfirmation();
-        }
-
-        /** Обидві кнопки скасування проходять однакову перевірку незбереженого введення. */
-        void requestCancel() {
-            if (title != null || (body != null && !body.isEmpty())) confirmExit(null);
-            else cancel();
-        }
-
-        void cancel() {
-            cleanDraftMessages();
-            if (entryId == 0) hide();
-            else open(entryId);
-            ui.home(chat);
-        }
-
         /** Показує дії картки, не змінюючи текст запису. */
         void actionMenu() {
             actionButtons(false);
@@ -550,6 +474,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         Session(long user, long chat) {
             this.user = user;
             this.chat = chat;
+            this.draft = new DraftFlow(this, service, ui, renderer);
         }
 
         /** Показує текст екрана та зареєстровані для нього дії. */
@@ -595,9 +520,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             else display(text, buttons);
             actions = next;
             lastButtons = buttons;
-            field = null;
-            body = null;
-            title = null;
+            draft.resetInput();
         }
 
         /** Надсилає новий екран або замінює вміст повідомлення екрана. */
@@ -608,16 +531,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
 
         /** Показує помилку на поточному кроці, не відкидаючи чернетку. */
         void hint(String text) {
-            if (field != Field.NEW_TITLE && prompt != null) {
-                updateBodyPrompt(text);
-                return;
-            }
-            if (field == Field.NEW_TITLE) {
-                Integer previous = titlePrompt;
-                titlePrompt = renderer.keyboard(chat, text, ChatUi.SAVE, ChatUi.CANCEL);
-                renderer.cleanup(chat, previous);
-                return;
-            }
+            if (draft.showHint(text)) return;
             if (text.equals(lastText)) return;
             try {
                 String prompt = entryId == 0 || lastText == null ? text : lastText + "\n\n" + text;
@@ -839,94 +753,37 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         void edit() {
             controls(new Choice("Змінити назву", () -> {
                         controls(new Choice("Скасувати", () -> open(entryId)));
-                        field = Field.TITLE;
+                        draft.editTitle();
                         tapHint = "Надішли нову назву повідомленням.";
                     }),
                     new Choice("Змінити опис", () -> {
-                        beginBody(Field.CONTENT, null, "");
+                        draft.beginBody(DraftFlow.Field.CONTENT, null, "");
                         tapHint = "Надішли опис, потім натисни «Зберегти».";
                     }),
                     new Choice("Назад", this::actionMenu));
         }
 
-        /** Перевіряє назву та починає збирати частини опису з явним збереженням. */
-        void beginBody(Field mode, String newTitle, String initial) {
-            if (newTitle != null && (newTitle.isBlank() || newTitle.lines().count() != 1
-                    || newTitle.length() > DiaryEntry.MAX_TITLE_LENGTH)) {
-                throw new IllegalArgumentException("Введи назву одним рядком до "
-                        + DiaryEntry.MAX_TITLE_LENGTH + " символів.");
-            }
-            if (entryId != 0) controls(new Choice(ChatUi.CANCEL, this::requestCancel));
-            if (titlePrompt == null) {
-                String caption = newTitle != null ? newTitle : cardEntry.getTitle();
-                keyboardPrompt = ui.draftKeyboard(chat, caption);
-            }
-            renderer.cleanup(chat, prompt);
-            prompt = null;
-            field = mode;
-            title = newTitle;
-            body = new StringBuilder(initial);
-            partCount = initial.isEmpty() ? 0 : 1;
-            updateBodyPrompt("");
+        void showDraftCancel() {
+            controls(new Choice(ChatUi.CANCEL, draft::requestCancel));
         }
 
-        /** Показує кількість отриманих частин, підказку та дії чернетки. */
-        void updateBodyPrompt(String hint) {
-            String text = "Надішли текст одним або кількома повідомленнями. Коли закінчиш, натисни «Зберегти».";
-            if (destinationLabel != null) text += "\nМісце збереження: " + destinationLabel;
-            text += "\nОтримано частин: " + partCount;
-            if (!hint.isEmpty()) text += "\n" + hint;
-            var buttons = List.of(new MessageGateway.Button(ChatUi.SAVE, CallbackData.DRAFT_SAVE),
-                    new MessageGateway.Button(ChatUi.CANCEL, CallbackData.DRAFT_CANCEL));
-            prompt = renderer.menu(chat, prompt, text, buttons);
+        void returnAfterCancel() {
+            if (entryId == 0) hide();
+            else open(entryId);
         }
 
-        /** Обробляє назву або додає частину опису, не втрачаючи внутрішні переноси. */
-        void accept(String text) {
-            if (field == Field.NEW_TITLE) {
-                beginBody(Field.NEW_CONTENT, text.strip(), "");
-            } else if (field == Field.TITLE) {
-                boolean updated = service.rename(entryId, user, text.strip());
-                afterUpdate(updated, "Назву змінено.");
-            } else {
-                if (!body.isEmpty() && !text.isEmpty()
-                        && !Character.isWhitespace(body.charAt(body.length() - 1))
-                        && !Character.isWhitespace(text.charAt(0))) {
-                    body.append(' ');
+        void created(DiaryEntry saved, Long destination) {
+            finishInput();
+            sessions.remove(user, this);
+            restoreKeyboard("Запис збережено.");
+            if (folders != null) {
+                try {
+                    folders.refresh(user, destination);
+                } catch (RuntimeException error) {
+                    LOG.log(Level.WARNING, "Could not refresh folder after saving entry", error);
                 }
-                body.append(text);
-                partCount++;
-                updateBodyPrompt("");
             }
-        }
-
-        /** Зберігає непорожній опис або оновлює вибрані поля через сервіс. */
-        void saveBody() {
-            String value = body.toString();
-            if (value.isBlank()) {
-                hint("Опис порожній. Надішли текст і натисни «Зберегти».");
-                return;
-            }
-            if (field == Field.NEW_CONTENT) {
-                DiaryEntry saved = destination == null ? service.createEntry(user, title, value)
-                        : service.createEntry(user, title, value, destination);
-                cleanDraftMessages();
-                finishInput();
-                sessions.remove(user, this);
-                restoreKeyboard("Запис збережено.");
-                if (folders != null) {
-                    try {
-                        folders.refresh(user, destination);
-                    } catch (RuntimeException error) {
-                        LOG.log(Level.WARNING, "Could not refresh folder after saving entry", error);
-                    }
-                }
-                detail(saved, 0, "");
-            } else if (field == Field.CONTENT) {
-                afterUpdate(service.changeContent(entryId, user, value), "Опис змінено.");
-            } else if (field == Field.REPLACE) {
-                afterUpdate(service.updateEntry(entryId, user, title, value), "Запис оновлено.");
-            }
+            detail(saved, 0, "");
         }
 
         void restoreKeyboard(String notice) {
@@ -939,9 +796,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
 
         /** Скидає дані введення та ключі дій цієї сесії. */
         void finishInput() {
-            field = null;
-            body = null;
-            title = null;
+            draft.resetInput();
             actions = Map.of();
             lastButtons = List.of();
         }
@@ -950,7 +805,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         void afterUpdate(boolean updated, String notice) {
             finishInput();
             if (updated) {
-                cleanDraftMessages();
+                draft.cleanDraftMessages();
                 Integer previousCard = messageId;
                 messageId = null;
                 // Оновлення в БД уже виконано: збої другорядних дій не блокують нову картку.
