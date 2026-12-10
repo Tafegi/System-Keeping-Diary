@@ -1,5 +1,10 @@
 package com.diary.repository;
 
+import com.diary.domain.Folder;
+import com.diary.domain.Folder.Contents;
+import com.diary.domain.Folder.Item;
+import com.diary.domain.Folder.Listing;
+
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -36,15 +41,6 @@ public final class JdbcFolderRepository implements FolderRepository {
 
     private static void bindId(PreparedStatement statement, int index, Long id) throws SQLException {
         statement.setObject(index, id, Types.BIGINT);
-    }
-
-    private static String validName(String value) {
-        String name = value.strip();
-        if (name.isBlank() || name.length() > 64 || name.codePoints().anyMatch(Character::isISOControl)
-                || name.contains("\u2028") || name.contains("\u2029")) {
-            throw new IllegalArgumentException("Введи назву папки одним рядком до 64 символів.");
-        }
-        return name;
     }
 
     @Override
@@ -109,14 +105,13 @@ public final class JdbcFolderRepository implements FolderRepository {
 
     @Override
     public long create(long user, Long parent, String name) {
-        String title = validName(name);
         return withConnection(connection -> {
             String sql = "INSERT INTO diary_folder(user_id, parent_id, name) SELECT ?, CAST(? AS BIGINT), ?"
                     + " WHERE CAST(? AS BIGINT) IS NULL OR EXISTS (SELECT 1 FROM diary_folder WHERE user_id = ? AND id = ?)";
             try (var statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
                 statement.setLong(1, user);
                 bindId(statement, 2, parent);
-                statement.setString(3, title);
+                statement.setString(3, name);
                 bindId(statement, 4, parent);
                 statement.setLong(5, user);
                 bindId(statement, 6, parent);
@@ -131,10 +126,9 @@ public final class JdbcFolderRepository implements FolderRepository {
 
     @Override
     public void rename(long user, long folder, String name) {
-        String title = validName(name);
         withConnection(connection -> {
             try (var statement = connection.prepareStatement("UPDATE diary_folder SET name = ? WHERE user_id = ? AND id = ?")) {
-                statement.setString(1, title);
+                statement.setString(1, name);
                 statement.setLong(2, user);
                 statement.setLong(3, folder);
                 if (statement.executeUpdate() != 1) throw missing();

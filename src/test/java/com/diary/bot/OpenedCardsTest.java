@@ -1,5 +1,6 @@
 package com.diary.bot;
 
+import com.diary.bot.telegram.TelegramMessageGateway;
 import com.diary.domain.DiaryEntry;
 import com.diary.service.EntryService;
 import org.junit.jupiter.api.Test;

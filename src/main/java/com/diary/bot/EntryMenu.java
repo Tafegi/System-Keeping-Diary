@@ -3,7 +3,7 @@ package com.diary.bot;
 import com.diary.bot.command.BotCommand;
 import com.diary.domain.DiaryEntry;
 import com.diary.service.EntryService;
-import com.diary.repository.FolderRepository;
+import com.diary.service.FolderService;
 import java.util.function.IntConsumer;
 
 import java.time.format.DateTimeFormatter;
@@ -72,8 +72,8 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         this(service, gateway, ui, null);
     }
 
-    public EntryMenu(EntryService service, MessageGateway gateway, ChatUi ui, FolderRepository repository) {
-        this.folders = repository == null ? null : new FolderMenu(repository, this, gateway, ui);
+    public EntryMenu(EntryService service, MessageGateway gateway, ChatUi ui, FolderService folderService) {
+        this.folders = folderService == null ? null : new FolderMenu(folderService, this, gateway, ui);
         this.ui = ui;
         this.service = service;
         this.gateway = gateway;

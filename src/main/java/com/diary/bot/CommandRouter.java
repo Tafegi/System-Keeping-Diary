@@ -25,6 +25,15 @@ import java.util.stream.Collectors;
  */
 public class CommandRouter {
 
+    /** Обробляє навігацію, введення в меню та команди в порядку їхнього пріоритету. */
+    public void handleText(IncomingMessage message, EntryMenu menu) {
+        if (isMainMenuAction(message)) {
+            menu.navigate(message, () -> route(message));
+        } else if (!menu.handleText(message)) {
+            route(message);
+        }
+    }
+
     static final String UNKNOWN_COMMAND_MESSAGE = "Невідома команда. Напишіть /start";
     static final String GENERIC_ERROR_MESSAGE = "Сталася помилка, спробуйте пізніше";
     private static final Logger LOGGER = Logger.getLogger(CommandRouter.class.getName());

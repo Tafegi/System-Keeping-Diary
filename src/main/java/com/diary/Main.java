@@ -2,10 +2,10 @@ package com.diary;
 
 import com.diary.bot.CommandRouter;
 import com.diary.bot.ChatUi;
-import com.diary.bot.DiaryBot;
+import com.diary.bot.telegram.DiaryBot;
 import com.diary.bot.EntryFormatter;
 import com.diary.bot.MessageGateway;
-import com.diary.bot.TelegramMessageGateway;
+import com.diary.bot.telegram.TelegramMessageGateway;
 import com.diary.bot.command.ListCommand;
 import com.diary.bot.command.NewEntryCommand;
 import com.diary.bot.command.StartCommand;
@@ -14,6 +14,7 @@ import com.diary.repository.EntryRepository;
 import com.diary.repository.JdbcEntryRepository;
 import com.diary.repository.JdbcFolderRepository;
 import com.diary.service.EntryService;
+import com.diary.service.FolderService;
 import org.telegram.telegrambots.client.okhttp.OkHttpTelegramClient;
 import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
@@ -84,7 +85,8 @@ public class Main {
         EntryService service = new EntryService(repository, Clock.system(EntryService.DIARY_ZONE));
         EntryFormatter formatter = new EntryFormatter();
         ChatUi ui = new ChatUi(gateway);
-        EntryMenu menu = new EntryMenu(service, gateway, ui, new JdbcFolderRepository(database));
+        FolderService folders = new FolderService(new JdbcFolderRepository(database));
+        EntryMenu menu = new EntryMenu(service, gateway, ui, folders);
 
         CommandRouter router = new CommandRouter(List.of(
                 menu,

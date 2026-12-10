@@ -1,9 +1,9 @@
 package com.diary.bot;
 
 import com.diary.bot.command.BotCommand;
-import com.diary.repository.FolderRepository;
-import com.diary.repository.FolderRepository.Folder;
-import com.diary.repository.FolderRepository.Listing;
+import com.diary.service.FolderService;
+import com.diary.domain.Folder;
+import com.diary.domain.Folder.Listing;
 
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -18,7 +18,7 @@ public final class FolderMenu implements BotCommand {
     static final String UNFILED = "📥 Без папки";
     private static final int PAGE = 5;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM");
-    private final FolderRepository folders;
+    private final FolderService folders;
     /** Entry screens that a folder can open, supplied by the existing diary UI. */
     public interface EntryActions {
         void closeFolderLists(long user, long chat);
@@ -34,7 +34,7 @@ public final class FolderMenu implements BotCommand {
     private final Map<Long, Browser> pickers = new HashMap<>();
     private final Map<Long, Browser> naming = new HashMap<>();
 
-    FolderMenu(FolderRepository folders, EntryActions entries, MessageGateway gateway, ChatUi ui) {
+    FolderMenu(FolderService folders, EntryActions entries, MessageGateway gateway, ChatUi ui) {
         this.folders = folders;
         this.entries = entries;
         this.gateway = gateway;
@@ -95,7 +95,7 @@ public final class FolderMenu implements BotCommand {
         return id == null ? UNFILED : breadcrumb(folders.path(user, id));
     }
 
-    private static String itemLabel(FolderRepository.Item item) {
+    private static String itemLabel(Folder.Item item) {
         return item.isFolder() ? "📁 " + item.name() : "📄 " + item.name() + " · " + DATE.format(item.date());
     }
 
@@ -197,7 +197,7 @@ public final class FolderMenu implements BotCommand {
             if (moving != null) heading = "Куди перемістити запис?\n" + heading;
             Screen screen = new Screen();
             Listing listing = unfiled ? Listing.ENTRIES : moving != null || root ? Listing.FOLDERS : Listing.BOTH;
-            var items = moving != null && unfiled ? List.<FolderRepository.Item>of()
+            var items = moving != null && unfiled ? List.<Folder.Item>of()
                     : folders.page(user, folder, listing, page * PAGE, PAGE + 1);
             if (items.isEmpty() && page > 0) {
                 page = 0;

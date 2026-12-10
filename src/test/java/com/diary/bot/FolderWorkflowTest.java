@@ -3,7 +3,8 @@ package com.diary.bot;
 import com.diary.repository.DatabaseConnection;
 import com.diary.repository.JdbcEntryRepository;
 import com.diary.repository.JdbcFolderRepository;
-import com.diary.repository.FolderRepository.Listing;
+import com.diary.domain.Folder.Listing;
+import com.diary.service.FolderService;
 import com.diary.service.EntryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class FolderWorkflowTest {
     private final OpenedCardsTest.Chat chat = new OpenedCardsTest.Chat();
     private final DatabaseConnection db = new DatabaseConnection("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
-    private final JdbcFolderRepository folders = new JdbcFolderRepository(db);
+    private final FolderService folders = new FolderService(new JdbcFolderRepository(db));
     private final EntryService entries = new EntryService(new JdbcEntryRepository(db), Clock.system(EntryService.DIARY_ZONE));
     private final EntryMenu menu = new EntryMenu(entries, chat, new ChatUi(chat), folders);
     private static final long USER = 9;
