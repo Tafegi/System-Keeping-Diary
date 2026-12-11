@@ -34,8 +34,6 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
     }
 
     private static final DateTimeFormatter CARD_TIME = DateTimeFormatter.ofPattern("dd.MM.uuuu 'о' HH:mm");
-    private static final int PAGE_SIZE = 5;
-    private static final DateTimeFormatter BUTTON_DATE_FORMAT = DateTimeFormatter.ofPattern("dd.MM.uuuu");
     private static final Logger LOG = Logger.getLogger(EntryMenu.class.getName());
 
     private final Map<Long, Integer> lastEntriesButtonMessages = new HashMap<>();
@@ -106,7 +104,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         Session browser = sessionFor(new IncomingMessage(user, chat, NAME));
         browser.messageId = source;
         browser.returnToFolders = returnToFolders;
-        browser.list(0, 0);
+        browser.listScreen.list(0, 0);
     }
 
     @Override public void startInFolder(long user, long chat, Long folder) {
@@ -130,15 +128,15 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         }
         Session browser = sessionFor(message);
         if (isEntriesButton(message.text())) browser.entriesRequestId = message.messageId();
-        browser.list(0, 0);
-        browser.initialList = true;
+        browser.listScreen.list(0, 0);
+        browser.listScreen.initialList = true;
     }
 
     /** Відновлює дії відкритої картки та виділяє нову сесію навігації або створення. */
     private Session sessionFor(IncomingMessage message) {
         restoreIdleCard(message.userId());
         Session old = sessions.get(message.userId());
-        if (old != null && !old.periodList) old.hide();
+        if (old != null && !old.listScreen.periodList) old.hide();
         Session next = new Session(message.userId(), message.chatId());
         sessions.put(message.userId(), next);
         return next;
@@ -389,17 +387,8 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
 
     /** Крок введення: нова назва, новий опис або зміна полів наявного запису. */
     /** Підпис кнопки та дія, доступна лише на екрані, де її створено. */
-    private record Choice(String label, Runnable action, boolean sameRow) {
+    record Choice(String label, Runnable action, boolean sameRow) {
         Choice(String label, Runnable action) { this(label, action, false); }
-    }
-
-    /** Формує підпис з датою, крім списку «За сьогодні», де дата однакова. */
-    private static String entryButtonLabel(DiaryEntry entry, int period) {
-        if (period == 1) {
-            return entry.getTitle();
-        }
-
-        return entry.getTitle() + " · " + entry.getDate().format(BUTTON_DATE_FORMAT);
     }
 
     /** Виконує перехід або запитує підтвердження, якщо є незбережене введення. */
@@ -413,7 +402,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         if (active != null) active.draft.confirmExit(action);
         else {
             Session browser = sessions.get(message.userId());
-            if (browser != null && (!browser.periodList || browser.initialList)) browser.hide();
+            if (browser != null && (!browser.listScreen.periodList || browser.listScreen.initialList)) browser.hide();
             restoreIdleCard(message.userId());
             action.run();
         }
@@ -435,10 +424,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
 
         Map<String, Runnable> actions = Map.of();
         Integer entriesRequestId;
-        boolean initialList;
-        boolean periodList;
-        int days;
-        long page;
+        final EntryListScreen listScreen;
         Integer messageId;
         String lastText;
         List<MessageGateway.Button> lastButtons = List.of();
@@ -474,6 +460,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         Session(long user, long chat) {
             this.user = user;
             this.chat = chat;
+            this.listScreen = new EntryListScreen(this, service);
             this.draft = new DraftFlow(this, service, ui, renderer);
         }
 
@@ -510,7 +497,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
                 String close = CallbackData.screenKey();
                 next.put(close, this::hide);
                 buttons.add(new MessageGateway.Button("Закрити список", close));
-            } else if (periodList) buttons.add(HIDE);
+            } else if (listScreen.periodList) buttons.add(HIDE);
             else if (!buttonsOnly && entryId == 0) {
                 String close = CallbackData.screenKey();
                 next.put(close, this::hide);
@@ -543,93 +530,25 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             }
         }
 
-        /** Відкриває вибір проміжку: сьогодні, сім днів, тридцять днів або весь час. */
-        void periods() {
-            if (periodList) {
-                lists.remove(new ListMessage(chat, messageId));
-                periodList = false;
-                Session previous = sessions.put(user, this);
-                if (previous != null && previous != this && !previous.periodList) previous.hide();
-            }
-            show("За який період показати записи?",
-                    new Choice("За сьогодні", () -> list(1, 0)),
-                    new Choice("За тиждень", () -> list(7, 0)),
-                    new Choice("За місяць", () -> list(30, 0)),
-                    new Choice("За весь час", () -> list(0, 0)));
+        void leaveListForPeriods() {
+            lists.remove(new ListMessage(chat, messageId));
+            listScreen.periodList = false;
+            Session previous = sessions.put(user, this);
+            if (previous != null && previous != this && !previous.listScreen.periodList) previous.hide();
         }
 
-        /** Показує задану сторінку без додаткового повідомлення. */
-        void list(int period, long number) {
-            list(period, number, "");
-        }
-
-        /** Завантажує до шести записів і показує п’ять із навігацією за потреби. */
-        void list(int period, long number, String notice) {
-            initialList = false;
-            var entries = service.findPage(
-                    user, period, number * PAGE_SIZE, PAGE_SIZE + 1
-            );
-
-            if (entries.isEmpty() && number > 0) {
-                list(period, 0, notice);
-                return;
-            }
-
-            List<Choice> buttons = new ArrayList<>();
-
-            var visibleEntries = entries.stream().limit(PAGE_SIZE).toList();
-            Map<String, Integer> labelCounts = new HashMap<>();
-            for (DiaryEntry entry : visibleEntries) {
-                labelCounts.merge(entryButtonLabel(entry, period), 1, Integer::sum);
-            }
-
-            for (DiaryEntry entry : visibleEntries) {
-                long id = entry.getId();
-                String label = entryButtonLabel(entry, period);
-                if (labelCounts.get(label) > 1) {
-                    label += " · №" + id;
-                }
-                buttons.add(new Choice(label, () -> open(id)));
-            }
-
-            if (number > 0) {
-                buttons.add(new Choice("← Попередня", () -> list(period, number - 1)));
-            }
-
-            if (entries.size() > PAGE_SIZE) {
-                buttons.add(new Choice("Наступна →", () -> list(period, number + 1)));
-            }
-
-            buttons.add(new Choice("Період", this::periods));
-
-            String heading = switch (period) {
-                case 1 -> "Записи за сьогодні";
-                case 7 -> "Записи за тиждень";
-                case 30 -> "Записи за місяць";
-                default -> "Записи за весь час";
-            };
-            String text = heading + " · сторінка " + (number + 1);
-            if (entries.isEmpty()) {
-                text = heading + (period == 0 ? "\nНатисни «✍️ Додати запис», щоб створити перший запис."
-                        : "\nЗа цей період записів немає.");
-            }
-
-            Integer previous = messageId;
-            periodList = true;
-            show(notice + text, buttons.toArray(Choice[]::new));
+        void registerList(Integer previous) {
             if (previous != null) lists.remove(new ListMessage(chat, previous));
             lists.put(new ListMessage(chat, messageId), this);
-            days = period;
-            page = number;
         }
 
         /** Перечитує власний запис і відкриває нову картку або оновлює поточну. */
         void open(long id) {
-            initialList = false;
+            listScreen.initialList = false;
             var result = service.findById(id, user);
 
             if (result.isEmpty()) {
-                if (entryId == 0) list(days, page, "Запис уже недоступний.\n");
+                if (entryId == 0) listScreen.list(listScreen.days, listScreen.page, "Запис уже недоступний.\n");
                 else missing();
                 return;
             }
@@ -733,7 +652,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             if (entriesRequestId != null && lastEntriesButtonMessages.remove(chat, entriesRequestId)) {
                 renderer.cleanup(chat, entriesRequestId);
             }
-            if (periodList) lists.remove(new ListMessage(chat, messageId));
+            if (listScreen.periodList) lists.remove(new ListMessage(chat, messageId));
             renderer.cleanup(chat, messageId);
             sessions.remove(user, this);
             editors.remove(user, this);
@@ -743,10 +662,10 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         /** Відкриває список із попереднім фільтром і сторінкою, якщо вони відомі. */
         void backToList(String notice) {
             Session previous = sessions.get(user);
-            if (previous != null && !previous.periodList) previous.hide();
+            if (previous != null && !previous.listScreen.periodList) previous.hide();
             Session browser = new Session(user, chat);
             sessions.put(user, browser);
-            browser.list(previous == null ? 0 : previous.days, previous == null ? 0 : previous.page, notice);
+            browser.listScreen.list(previous == null ? 0 : previous.listScreen.days, previous == null ? 0 : previous.listScreen.page, notice);
         }
 
         /** Показує вибір поля для редагування наявного запису. */
