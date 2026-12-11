@@ -1,11 +1,13 @@
-package com.diary.bot;
+package com.diary.bot.entry;
 
+import com.diary.bot.folder.FolderMenu;
+import com.diary.bot.routing.IncomingMessage;
 import com.diary.bot.telegram.TelegramMessageGateway;
+import com.diary.bot.ui.MessageGateway;
 import com.diary.domain.DiaryEntry;
 import com.diary.service.EntryService;
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -117,13 +119,6 @@ class OpenedCardsTest {
          * @param text тестовий текст повідомлення
          */
         @Override public void sendText(long chat, String text) { fail("Зайве повідомлення: " + text); }
-        /**
-         * Завершує тест помилкою, якщо сценарій намагається надіслати файл замість очікуваної дії з карткою.
-         *
-         * @param chat ID чату з виклику шлюзу; тестова реалізація зберігає екрани за ID повідомлень
-         * @param file файл, надсилання якого цей сценарій не очікує
-         */
-        @Override public void sendFile(long chat, Path file) { fail(); }
         /**
          * Завершує тест помилкою, якщо сценарій використовує цей спосіб надсилання клавіатури замість
          * підтриманих операцій.

@@ -1,7 +1,7 @@
-package com.diary.bot;
+package com.diary.bot.callback;
 
 /** Дії картки, закодовані в кнопках уже надісланих повідомлень. */
-enum CallbackAction {
+public enum CallbackAction {
     EDGE_FIRST("edge-first"),
     EDGE_LAST("edge-last"),
     FOLDER("folder"),

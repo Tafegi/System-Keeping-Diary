@@ -1,4 +1,4 @@
-package com.diary.bot;
+package com.diary.bot.entry;
 
 /** Page limits count code points; Telegram offsets and message budgets use UTF-16. */
 final class CardText {

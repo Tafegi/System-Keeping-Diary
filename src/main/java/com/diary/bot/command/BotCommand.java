@@ -1,6 +1,6 @@
 package com.diary.bot.command;
 
-import com.diary.bot.IncomingMessage;
+import com.diary.bot.routing.IncomingMessage;
 
 /**
  * Визначає спільний контракт команд бота та представляє патерн Command.

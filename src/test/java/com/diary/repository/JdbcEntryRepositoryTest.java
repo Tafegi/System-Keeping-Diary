@@ -24,9 +24,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
-import com.diary.bot.EntryMenu;
-import com.diary.bot.IncomingMessage;
-import com.diary.bot.MessageGateway;
+import com.diary.bot.entry.EntryMenu;
+import com.diary.bot.routing.IncomingMessage;
+import com.diary.bot.ui.MessageGateway;
 import com.diary.service.EntryService;
 
 import java.time.Clock;
@@ -519,7 +519,7 @@ class JdbcEntryRepositoryTest {
                 .map(MessageGateway.Button::text).toList());
 
         var add = new com.diary.bot.command.NewEntryCommand(menu);
-        var router = new com.diary.bot.CommandRouter(List.of(add), gateway);
+        var router = new com.diary.bot.routing.CommandRouter(List.of(add), gateway);
         router.route(new IncomingMessage(USER_ID, USER_ID, "Додати запис"));
         menu.handleText(new IncomingMessage(USER_ID, USER_ID, "Довгий запис"));
         String a = "і".repeat(4096);

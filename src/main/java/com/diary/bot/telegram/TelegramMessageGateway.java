@@ -1,6 +1,6 @@
 package com.diary.bot.telegram;
 
-import com.diary.bot.MessageGateway;
+import com.diary.bot.ui.MessageGateway;
 
 import org.telegram.telegrambots.meta.api.methods.send.SendDocument;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -68,24 +68,6 @@ public class TelegramMessageGateway implements MessageGateway {
         }
     }
 
-    /**
-     * Передає локальний файл до Telegram як документ.
-     *
-     * @param chatId ідентифікатор чату призначення
-     * @param file шлях до файлу для надсилання
-     * @throws IllegalStateException якщо Telegram API повідомляє про помилку надсилання
-     */
-    @Override
-    public void sendFile(long chatId, Path file) {
-        try {
-            client.execute(SendDocument.builder()
-                    .chatId(chatId)
-                    .document(new InputFile(file.toFile()))
-                    .build());
-        } catch (TelegramApiException e) {
-            throw new IllegalStateException("Failed to send file to chat " + chatId, e);
-        }
-    }
 
     /**
      * Надсилає одне повідомлення з кнопками в одному ряду.

@@ -1,7 +1,7 @@
 package com.diary.bot.telegram;
 
-import com.diary.bot.CommandRouter;
-import com.diary.bot.EntryMenu;
+import com.diary.bot.routing.CommandRouter;
+import com.diary.bot.entry.EntryMenu;
 
 import org.telegram.telegrambots.longpolling.util.LongPollingSingleThreadUpdateConsumer;
 import org.telegram.telegrambots.meta.api.objects.Update;

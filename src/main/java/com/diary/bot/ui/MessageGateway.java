@@ -1,4 +1,4 @@
-package com.diary.bot;
+package com.diary.bot.ui;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -20,13 +20,6 @@ public interface MessageGateway {
      */
     void sendText(long chatId, String text);
 
-    /**
-     * Надсилає локальний файл до вказаного чату як документ.
-     *
-     * @param chatId ідентифікатор чату призначення
-     * @param file   шлях до файлу, підготовленого для надсилання
-     */
-    void sendFile(long chatId, Path file);
 
 
     /**

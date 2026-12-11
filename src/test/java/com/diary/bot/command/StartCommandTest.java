@@ -1,9 +1,9 @@
 package com.diary.bot.command;
 
-import com.diary.bot.FolderMenu;
+import com.diary.bot.folder.FolderMenu;
 import java.util.List;
-import com.diary.bot.IncomingMessage;
-import com.diary.bot.MessageGateway;
+import com.diary.bot.routing.IncomingMessage;
+import com.diary.bot.ui.MessageGateway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,7 +37,7 @@ class StartCommandTest {
      */
     @BeforeEach
     void setUp() {
-        command = new StartCommand(new com.diary.bot.ChatUi(gateway));
+        command = new StartCommand(new com.diary.bot.ui.ChatUi(gateway));
     }
 
     /**

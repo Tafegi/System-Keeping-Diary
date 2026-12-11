@@ -1,5 +1,9 @@
-package com.diary.bot;
+package com.diary.bot.entry;
 
+import com.diary.bot.callback.CallbackAction;
+import com.diary.bot.callback.CallbackData;
+import com.diary.bot.ui.MessageGateway;
+import com.diary.bot.ui.ScreenRenderer;
 import com.diary.domain.DiaryEntry;
 import com.diary.service.EntryService;
 
@@ -7,7 +11,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
-import static com.diary.bot.EntryMenu.HIDE;
+import static com.diary.bot.entry.EntryMenu.HIDE;
 
 /**
  * Показує сторінки та повний текст однієї картки, готує кнопки дій.
@@ -16,7 +20,7 @@ import static com.diary.bot.EntryMenu.HIDE;
 final class EntryCardScreen {
     private static final DateTimeFormatter CARD_TIME = DateTimeFormatter.ofPattern("dd.MM.uuuu 'о' HH:mm");
 
-    private final EntryMenu.Session session;
+    private final EntryCardSession session;
     private final ScreenRenderer renderer;
     private final boolean hasFolders;
 
@@ -27,7 +31,7 @@ final class EntryCardScreen {
      * @param renderer рендерер для надсилання, редагування й прибирання повідомлень
      * @param hasFolders чи доступні кнопки переходу й переміщення через меню папок
      */
-    EntryCardScreen(EntryMenu.Session session, ScreenRenderer renderer, boolean hasFolders) {
+    EntryCardScreen(EntryCardSession session, ScreenRenderer renderer, boolean hasFolders) {
         this.session = session;
         this.renderer = renderer;
         this.hasFolders = hasFolders;

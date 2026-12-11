@@ -1,7 +1,7 @@
 package com.diary.bot.command;
 
-import com.diary.bot.IncomingMessage;
-import com.diary.bot.EntryMenu;
+import com.diary.bot.routing.IncomingMessage;
+import com.diary.bot.entry.EntryMenu;
 
 /** Обробляє команду редагування заголовка й тексту запису. */
 public class EditEntryCommand implements BotCommand {

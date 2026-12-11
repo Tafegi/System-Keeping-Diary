@@ -1,4 +1,4 @@
-package com.diary.bot;
+package com.diary.bot.entry;
 
 import com.diary.domain.DiaryEntry;
 import org.junit.jupiter.api.Test;

@@ -1,10 +1,10 @@
 package com.diary;
 
-import com.diary.bot.CommandRouter;
-import com.diary.bot.ChatUi;
+import com.diary.bot.routing.CommandRouter;
+import com.diary.bot.ui.ChatUi;
 import com.diary.bot.telegram.DiaryBot;
-import com.diary.bot.EntryFormatter;
-import com.diary.bot.MessageGateway;
+import com.diary.bot.entry.EntryFormatter;
+import com.diary.bot.ui.MessageGateway;
 import com.diary.bot.telegram.TelegramMessageGateway;
 import com.diary.bot.command.ListCommand;
 import com.diary.bot.command.NewEntryCommand;
@@ -20,7 +20,7 @@ import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
 import org.telegram.telegrambots.meta.generics.TelegramClient;
 import com.diary.bot.command.DeleteEntryCommand;
 import com.diary.bot.command.EditEntryCommand;
-import com.diary.bot.EntryMenu;
+import com.diary.bot.entry.EntryMenu;
 
 import java.time.Clock;
 import java.util.List;

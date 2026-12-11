@@ -1,8 +1,8 @@
 package com.diary.bot.command;
 
-import com.diary.bot.IncomingMessage;
-import com.diary.bot.EntryMenu;
-import com.diary.bot.MessageGateway;
+import com.diary.bot.routing.IncomingMessage;
+import com.diary.bot.entry.EntryMenu;
+import com.diary.bot.ui.MessageGateway;
 import com.diary.service.EntryService;
 import org.junit.jupiter.api.Test;
 

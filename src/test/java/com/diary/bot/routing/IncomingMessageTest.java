@@ -1,4 +1,4 @@
-package com.diary.bot;
+package com.diary.bot.routing;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;

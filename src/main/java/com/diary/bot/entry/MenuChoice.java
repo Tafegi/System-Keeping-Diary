@@ -1,4 +1,4 @@
-package com.diary.bot;
+package com.diary.bot.entry;
 
 /**
  * Підпис і локальна дія кнопки меню. Ключ callback створюється під час показу.

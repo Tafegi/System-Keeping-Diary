@@ -1,6 +1,6 @@
-package com.diary.bot;
+package com.diary.bot.ui;
 
-import com.diary.bot.MessageGateway.Button;
+import com.diary.bot.ui.MessageGateway.Button;
 
 import java.util.List;
 
@@ -8,7 +8,7 @@ import java.util.List;
  * Надсилає, редагує та прибирає повідомлення через {@link MessageGateway}.
  * Сценарій передає текст, кнопки й адресу повідомлення; рендерер не зберігає їх.
  */
-final class ScreenRenderer {
+public final class ScreenRenderer {
     private final MessageGateway gateway;
     private final ChatUi ui;
 
@@ -18,7 +18,7 @@ final class ScreenRenderer {
      * @param gateway шлюз для надсилання й редагування повідомлень
      * @param ui контролер нижньої клавіатури й тимчасових повідомлень
      */
-    ScreenRenderer(MessageGateway gateway, ChatUi ui) {
+    public ScreenRenderer(MessageGateway gateway, ChatUi ui) {
         this.gateway = gateway;
         this.ui = ui;
     }
@@ -32,7 +32,7 @@ final class ScreenRenderer {
      * @param buttons inline-кнопки в порядку показу
      * @return фактичний ідентифікатор показаного меню
      */
-    int menu(long chat, Integer source, String text, List<Button> buttons) {
+    public int menu(long chat, Integer source, String text, List<Button> buttons) {
         return source == null ? gateway.sendMenu(chat, text, buttons)
                 : gateway.editMenu(chat, source, text, buttons);
     }
@@ -49,7 +49,7 @@ final class ScreenRenderer {
      * @param buttons inline-кнопки в порядку показу
      * @return фактичний ідентифікатор картки, зокрема після заміни повідомлення
      */
-    int card(long chat, Integer source, String text, int titleStart, int titleLength, List<Button> buttons) {
+    public int card(long chat, Integer source, String text, int titleStart, int titleLength, List<Button> buttons) {
         return gateway.card(chat, source, text, titleStart, titleLength, buttons);
     }
 
@@ -61,7 +61,7 @@ final class ScreenRenderer {
      * @param labels підписи кнопок нижньої клавіатури
      * @return ідентифікатор повідомлення з нижньою клавіатурою
      */
-    int keyboard(long chat, String text, String... labels) {
+    public int keyboard(long chat, String text, String... labels) {
         return gateway.sendKeyboard(chat, text, labels);
     }
 
@@ -72,7 +72,7 @@ final class ScreenRenderer {
      * @param source ідентифікатор повідомлення, яке ініціювало дію
      * @param buttons inline-кнопки в порядку показу
      */
-    void buttons(long chat, int source, List<Button> buttons) {
+    public void buttons(long chat, int source, List<Button> buttons) {
         gateway.editButtons(chat, source, buttons);
     }
 
@@ -82,7 +82,7 @@ final class ScreenRenderer {
      * @param chat ідентифікатор чату Telegram
      * @param source ідентифікатор повідомлення, яке ініціювало дію
      */
-    void hide(long chat, int source) {
+    public void hide(long chat, int source) {
         gateway.hideMessage(chat, source);
     }
 
@@ -92,7 +92,7 @@ final class ScreenRenderer {
      * @param chat ідентифікатор чату Telegram
      * @param source ідентифікатор тимчасового повідомлення або {@code null}, якщо його немає
      */
-    void cleanup(long chat, Integer source) {
+    public void cleanup(long chat, Integer source) {
         ui.remove(chat, source);
     }
 }

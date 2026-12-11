@@ -1,5 +1,11 @@
-package com.diary.bot;
+package com.diary.bot.entry;
 
+import com.diary.bot.callback.CallbackData;
+import com.diary.bot.routing.CommandRouter;
+import com.diary.bot.routing.IncomingMessage;
+import com.diary.bot.ui.ChatUi;
+import com.diary.bot.ui.MessageGateway;
+import com.diary.bot.ui.ScreenRenderer;
 import com.diary.domain.DiaryEntry;
 import com.diary.service.EntryService;
 import java.util.ArrayList;

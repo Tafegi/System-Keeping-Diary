@@ -1,7 +1,7 @@
 package com.diary.bot.command;
 
-import com.diary.bot.EntryMenu;
-import com.diary.bot.IncomingMessage;
+import com.diary.bot.entry.EntryMenu;
+import com.diary.bot.routing.IncomingMessage;
 
 /** Готує чернетку й передає початок тексту зі скороченої команди /new. */
 public class NewEntryCommand implements BotCommand {

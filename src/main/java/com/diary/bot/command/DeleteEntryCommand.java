@@ -1,7 +1,7 @@
 package com.diary.bot.command;
 
-import com.diary.bot.IncomingMessage;
-import com.diary.bot.MessageGateway;
+import com.diary.bot.routing.IncomingMessage;
+import com.diary.bot.ui.MessageGateway;
 import com.diary.service.EntryService;
 
 /** Видаляє запис після явного підтвердження. */

@@ -1,8 +1,11 @@
-package com.diary.bot;
+package com.diary.bot.routing;
 
 import com.diary.bot.command.BotCommand;
 import com.diary.bot.command.ListCommand;
 import com.diary.bot.command.NewEntryCommand;
+import com.diary.bot.entry.EntryMenu;
+import com.diary.bot.folder.FolderMenu;
+import com.diary.bot.ui.MessageGateway;
 
 import java.util.List;
 import java.util.Map;
@@ -40,7 +43,7 @@ public class CommandRouter {
     }
 
     static final String UNKNOWN_COMMAND_MESSAGE = "Невідома команда. Напишіть /start";
-    static final String GENERIC_ERROR_MESSAGE = "Сталася помилка, спробуйте пізніше";
+    public static final String GENERIC_ERROR_MESSAGE = "Сталася помилка, спробуйте пізніше";
     private static final Logger LOGGER = Logger.getLogger(CommandRouter.class.getName());
 
     private final Map<String, BotCommand> commands;
@@ -144,7 +147,7 @@ public class CommandRouter {
      * @param message вхідне повідомлення
      * @return чи є повідомлення відомою нижньою кнопкою або {@code /start} без аргументів
      */
-    boolean isMainMenuAction(IncomingMessage message) {
+    public boolean isMainMenuAction(IncomingMessage message) {
         return keyboardCommand(message.text()) != null || "/folders".equals(message.command())
                 || ("/start".equals(message.command()) && message.arguments().isEmpty());
     }

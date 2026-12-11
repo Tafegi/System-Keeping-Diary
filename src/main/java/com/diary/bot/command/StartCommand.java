@@ -1,7 +1,7 @@
 package com.diary.bot.command;
 
-import com.diary.bot.IncomingMessage;
-import com.diary.bot.ChatUi;
+import com.diary.bot.routing.IncomingMessage;
+import com.diary.bot.ui.ChatUi;
 
 /**
  * Обробляє команду {@code /start}.

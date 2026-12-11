@@ -1,6 +1,6 @@
 package com.diary.bot.telegram;
 
-import com.diary.bot.IncomingMessage;
+import com.diary.bot.routing.IncomingMessage;
 import org.telegram.telegrambots.meta.api.objects.Update;
 import org.telegram.telegrambots.meta.api.objects.message.Message;
 

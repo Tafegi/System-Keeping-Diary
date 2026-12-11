@@ -1,5 +1,10 @@
-package com.diary.bot;
+package com.diary.bot.entry;
 
+import com.diary.bot.folder.FolderMenu;
+import com.diary.bot.routing.CommandRouter;
+import com.diary.bot.routing.IncomingMessage;
+import com.diary.bot.ui.ChatUi;
+import com.diary.bot.ui.MessageGateway;
 import com.diary.repository.DatabaseConnection;
 import com.diary.repository.JdbcEntryRepository;
 import com.diary.repository.JdbcFolderRepository;

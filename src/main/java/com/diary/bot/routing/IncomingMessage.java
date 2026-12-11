@@ -1,4 +1,4 @@
-package com.diary.bot;
+package com.diary.bot.routing;
 
 import java.util.Locale;
 import java.util.regex.Matcher;

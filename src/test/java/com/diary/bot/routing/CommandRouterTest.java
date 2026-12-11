@@ -1,6 +1,7 @@
-package com.diary.bot;
+package com.diary.bot.routing;
 
 import com.diary.bot.command.BotCommand;
+import com.diary.bot.ui.MessageGateway;
 import com.diary.repository.RepositoryException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -1,4 +1,6 @@
-package com.diary.bot;
+package com.diary.bot.entry;
+
+import com.diary.bot.ui.ScreenRenderer;
 
 import java.util.HashMap;
 import java.util.List;

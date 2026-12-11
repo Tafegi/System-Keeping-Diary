@@ -1,6 +1,9 @@
-package com.diary.bot;
+package com.diary.bot.entry;
 
 import com.diary.bot.command.EditEntryCommand;
+import com.diary.bot.routing.IncomingMessage;
+import com.diary.bot.ui.ChatUi;
+import com.diary.bot.ui.MessageGateway;
 import com.diary.domain.DiaryEntry;
 import com.diary.repository.RepositoryException;
 import com.diary.service.EntryService;
