@@ -1,4 +1,4 @@
-package com.diary.bot;
+package com.diary.bot.routing;
 
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -19,8 +19,19 @@ import java.util.regex.Pattern;
  * @param userId ідентифікатор відправника, за яким визначається власник записів
  * @param chatId ідентифікатор чату, до якого потрібно надіслати відповідь
  * @param text початковий текст повідомлення
+ * @param messageId ідентифікатор повідомлення для прибирання або {@code null}
  */
-public record IncomingMessage(long userId, long chatId, String text) {
+public record IncomingMessage(long userId, long chatId, String text, Integer messageId) {
+    /**
+     * Створює повідомлення, яке не має ідентифікатора Telegram.
+     *
+     * @param userId ідентифікатор відправника
+     * @param chatId ідентифікатор чату
+     * @param text початковий текст
+     */
+    public IncomingMessage(long userId, long chatId, String text) {
+        this(userId, chatId, text, null);
+    }
 
     private static final Pattern COMMAND_PATTERN = Pattern.compile("^\\s*(/[^\\s@]+)");
     private static final Pattern COMMAND_PREFIX = Pattern.compile("^\\s*/[^\\s@]+(?:@\\S+)?\\s+");
@@ -55,13 +66,22 @@ public record IncomingMessage(long userId, long chatId, String text) {
      *         чи текст не містить команди на початку
      */
     public String arguments() {
+        return rawArguments().strip();
+    }
+
+    /**
+     * Виділяє аргументи, не обрізаючи пропуски в кінці; роздільник після команди пропускається.
+     *
+     * @return текст аргументів або порожній рядок, якщо їх немає
+     */
+    public String rawArguments() {
         if (text == null) {
             return "";
         }
 
         Matcher matcher = COMMAND_PREFIX.matcher(text);
         if (matcher.find()) {
-            return text.substring(matcher.end()).strip();
+            return text.substring(matcher.end());
         }
 
         return "";

@@ -1,6 +1,11 @@
-package com.diary.bot;
+package com.diary.bot.routing;
 
 import com.diary.bot.command.BotCommand;
+import com.diary.bot.command.ListCommand;
+import com.diary.bot.command.NewEntryCommand;
+import com.diary.bot.entry.EntryMenu;
+import com.diary.bot.folder.FolderMenu;
+import com.diary.bot.ui.MessageGateway;
 
 import java.util.List;
 import java.util.Map;
@@ -10,11 +15,11 @@ import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
 /**
- * Знаходить зареєстровану команду за її назвою та передає їй вхідне повідомлення.
+ * Спрямовує вхідні повідомлення до зареєстрованих команд.
  *
  * <p>Під час створення будує таблицю команд. Кожна команда повинна мати
- * унікальну назву. Якщо назву з повідомлення не знайдено, маршрутизатор
- * надсилає користувачу підказку звернутися до {@code /start}.
+ * унікальну назву. Для невідомої команди маршрутизатор підказує {@code /start};
+ * звичайний текст поза чернеткою ігнорується.
  *
  * <p>Якщо команда відхиляє введені дані через {@link IllegalArgumentException},
  * користувач отримує текст причини, якщо він є. Інші винятки типу
@@ -23,8 +28,22 @@ import java.util.stream.Collectors;
  */
 public class CommandRouter {
 
+    /**
+     * Обробляє навігацію, введення в меню та команди в порядку їхнього пріоритету.
+     *
+     * @param message вхідне повідомлення з даними відправника й чату
+     * @param menu меню, яке обробляє діалог і захищає активне введення
+     */
+    public void handleText(IncomingMessage message, EntryMenu menu) {
+        if (isMainMenuAction(message)) {
+            menu.navigate(message, () -> route(message));
+        } else if (!menu.handleText(message)) {
+            route(message);
+        }
+    }
+
     static final String UNKNOWN_COMMAND_MESSAGE = "Невідома команда. Напишіть /start";
-    static final String GENERIC_ERROR_MESSAGE = "Сталася помилка, спробуйте пізніше";
+    public static final String GENERIC_ERROR_MESSAGE = "Сталася помилка, спробуйте пізніше";
     private static final Logger LOGGER = Logger.getLogger(CommandRouter.class.getName());
 
     private final Map<String, BotCommand> commands;
@@ -44,17 +63,30 @@ public class CommandRouter {
     }
 
     /**
-     * Знаходить і виконує команду з повідомлення. Якщо команда невідома
-     * або повідомлення містить звичайний текст, надсилає підказку про {@code /start}.
+     * Маршрутизує команди й натискання кнопок головного меню. «Додати запис» запускає введення,
+     * «🕘 Останні» відкриває першу сторінку останніх записів через {@code /entries}, а «Мої записи» залишається
+     * сумісною назвою для {@code /list} зі старої клавіатури.
      *
      * @param message повідомлення користувача
      */
     public void route(IncomingMessage message) {
-        BotCommand command = commands.get(message.command());
+        String button = keyboardCommand(message.text());
+        String commandName = button == null ? message.command() : button;
+
+        if (commandName.isEmpty()) {
+            return;
+        }
+
+        if (NewEntryCommand.NAME.equals(button)) {
+            message = new IncomingMessage(message.userId(), message.chatId(), button, message.messageId());
+        }
+
+        BotCommand command = commands.get(commandName);
         if (command == null) {
             gateway.sendText(message.chatId(), UNKNOWN_COMMAND_MESSAGE);
             return;
         }
+
         execute(command, message);
     }
 
@@ -87,5 +119,36 @@ public class CommandRouter {
     private void reportInvalidInput(IncomingMessage message, IllegalArgumentException error) {
         String reason = error.getMessage();
         gateway.sendText(message.chatId(), reason == null ? GENERIC_ERROR_MESSAGE : reason);
+    }
+
+    /**
+     * Зіставляє написи нижньої клавіатури з текстовими командами.
+     *
+     * @param text вхідний текст
+     * @return назва команди або {@code null}, якщо напис не розпізнано
+     */
+    private String keyboardCommand(String text) {
+        if (NewEntryCommand.BUTTON_TEXT.equals(text) || "Додати запис".equals(text) || "Створити запис".equals(text)) {
+            return NewEntryCommand.NAME;
+        }
+        if (FolderMenu.BUTTON.equals(text)) return "/folders";
+        if (EntryMenu.isEntriesButton(text)) {
+            return EntryMenu.NAME;
+        }
+        if (ListCommand.BUTTON_TEXT.equals(text)) {
+            return "/list";
+        }
+        return null;
+    }
+
+    /**
+     * Розпізнає навігацію, яку потрібно перевірити до обробки чернетки.
+     *
+     * @param message вхідне повідомлення
+     * @return чи є повідомлення відомою нижньою кнопкою або {@code /start} без аргументів
+     */
+    public boolean isMainMenuAction(IncomingMessage message) {
+        return keyboardCommand(message.text()) != null || "/folders".equals(message.command())
+                || ("/start".equals(message.command()) && message.arguments().isEmpty());
     }
 }

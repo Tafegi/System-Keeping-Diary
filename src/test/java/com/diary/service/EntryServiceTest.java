@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -24,6 +25,10 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+/**
+ * Перевіряє логіку EntryService окремо від бази: валідацію, фіксований час та передавання ID власника
+ * репозиторію.
+ */
 @ExtendWith(MockitoExtension.class)
 class EntryServiceTest {
 
@@ -44,12 +49,21 @@ class EntryServiceTest {
 
     private EntryService service;
 
+    /**
+     * Створює сервіс із підставним репозиторієм і фіксованим годинником для відтворюваних тестів.
+     */
     @BeforeEach
     void setUp() {
         Clock fixedClock = Clock.fixed(NOW, ZoneOffset.UTC);
         service = new EntryService(repository, fixedClock);
     }
 
+    /**
+     * Повертає вже збережений тестовий запис із фіксованими полями й запитаним ID.
+     *
+     * @param id ідентифікатор тестового запису або повідомлення
+     * @return підготовлений тестовий запис
+     */
     private DiaryEntry savedEntry(long id) {
         return new DiaryEntry.Builder()
                 .id(id)
@@ -61,6 +75,25 @@ class EntryServiceTest {
                 .build();
     }
 
+    /**
+     * Використовує фіксовану мить перед північчю UTC, яка в Києві вже належить наступній добі. Перевіряє
+     * узгоджені локальні дату й час створення.
+     */
+    @Test
+    void createEntry_usesFixedClockDateAndTimeAfterMidnightInKyiv() {
+        Clock clock = Clock.fixed(Instant.parse("2026-11-17T22:30:00Z"), EntryService.DIARY_ZONE);
+        service = new EntryService(repository, clock);
+        when(repository.add(any(DiaryEntry.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        DiaryEntry entry = service.createEntry(USER_ID, TITLE, CONTENT);
+
+        assertEquals(LocalDate.of(2026, 11, 18), entry.getDate());
+        assertEquals(LocalDateTime.of(2026, 11, 18, 0, 30), entry.getCreatedAt());
+    }
+
+    /**
+     * Передає порожню щодо змісту назву. Сервіс має відхилити дані до будь-якого звернення в репозиторій.
+     */
     @Test
     void createEntry_blankTitle_throwsAndDoesNotCallRepository() {
         assertThrows(IllegalArgumentException.class,
@@ -69,6 +102,10 @@ class EntryServiceTest {
         verifyNoInteractions(repository);
     }
 
+    /**
+     * Передає опис із самих пропусків. Перевіряє виняток валідації та відсутність взаємодії з
+     * репозиторієм.
+     */
     @Test
     void createEntry_blankContent_throwsAndDoesNotCallRepository() {
         assertThrows(IllegalArgumentException.class,
@@ -79,6 +116,10 @@ class EntryServiceTest {
 
 // --- findById ---
 
+    /**
+     * Налаштовує репозиторій повернути запис і перевіряє, що сервіс передає цей самий результат
+     * викликачу.
+     */
     @Test
     void findById_entryExists_returnsEntryFromRepository() {
         DiaryEntry entry = savedEntry(GENERATED_ID);
@@ -90,6 +131,10 @@ class EntryServiceTest {
         assertEquals(Optional.of(entry), result);
     }
 
+    /**
+     * Імітує відсутній ID для власника. Перевіряє як порожній результат, так і виклик із правильними
+     * аргументами.
+     */
     @Test
     void findById_unknownId_returnsEmpty() {
         when(repository.findById(UNKNOWN_ID, USER_ID))
@@ -101,6 +146,10 @@ class EntryServiceTest {
         verify(repository).findById(UNKNOWN_ID, USER_ID);
     }
 
+    /**
+     * Перевіряє, що сервіс передає в пошук за ID ідентифікатор потрібного користувача, а не підставляє
+     * іншого.
+     */
     @Test
     void findById_passesUserIdToRepository() {
         service.findById(GENERATED_ID, OTHER_USER_ID);
@@ -110,6 +159,9 @@ class EntryServiceTest {
 
 // --- findAllByUserId ---
 
+    /**
+     * Підставляє впорядкований список записів і перевіряє, що сервіс повертає його без зміни порядку.
+     */
     @Test
     void findAllByUserId_returnsEntriesFromRepository() {
         DiaryEntry first = savedEntry(10L);
@@ -122,6 +174,9 @@ class EntryServiceTest {
         assertEquals(expected, result);
     }
 
+    /**
+     * Перевіряє передавання ID власника під час запиту всього списку.
+     */
     @Test
     void findAllByUserId_passesUserIdToRepository() {
         service.findAllByUserId(OTHER_USER_ID);

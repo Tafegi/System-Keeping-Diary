@@ -1,32 +1,32 @@
 package com.diary.bot.command;
 
-import com.diary.bot.IncomingMessage;
-import com.diary.bot.MessageGateway;
+import com.diary.bot.routing.IncomingMessage;
+import com.diary.bot.ui.ChatUi;
 
 /**
  * Обробляє команду {@code /start}.
  *
- * <p>Надсилає в чат привітання та коротку інструкцію для двох дій щоденника:
- * створення запису через {@code /new} і перегляду записів через {@code /list}.
+ * <p>Показує головне меню: «Додати запис» запускає введення заголовка й тексту,
+ * «Останні» показує найновіші записи, а «Папки» відкриває список папок щоденника.
  */
 public class StartCommand implements BotCommand {
 
     private static final String NAME = "/start";
     private static final String WELCOME_MESSAGE = """
-            Привіт! Я щоденник.
-            /new Заголовок
-            Текст запису - створити запис
-            /list - показати записи""";
+    Привіт! Я щоденник.
+    «Додати запис» — введи заголовок і текст окремими повідомленнями.
+    «Останні» — відкрий п’ять найновіших записів.
+    «Папки» — відкрий папку або вибери «Усі записи».""";
 
-    private final MessageGateway gateway;
+    private final ChatUi ui;
 
     /**
      * Створює команду привітання користувача.
      *
-     * @param gateway засіб надсилання привітання в чат
+     * @param ui засіб надсилання привітання в чат
      */
-    public StartCommand(MessageGateway gateway) {
-        this.gateway = gateway;
+    public StartCommand(ChatUi ui) {
+        this.ui = ui;
     }
 
     /** @return назва команди {@code /start} */
@@ -36,13 +36,12 @@ public class StartCommand implements BotCommand {
     }
 
     /**
-     * Надсилає в чат привітання та підказку, як створити запис через
-     * {@code /new} і переглянути записи через {@code /list}.
+     * Надсилає привітання з підказкою та головною клавіатурою.
      *
      * @param message повідомлення, з якого береться ідентифікатор чату
      */
     @Override
     public void execute(IncomingMessage message) {
-        gateway.sendText(message.chatId(), WELCOME_MESSAGE);
+        ui.home(message.chatId(), WELCOME_MESSAGE);
     }
 }

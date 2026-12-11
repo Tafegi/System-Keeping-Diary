@@ -24,13 +24,22 @@ public class DiaryEntry {
      */
     public static final long NOT_SAVED_ID = 0;
 
+    /**
+     * Ідентифікатор папки або null для розділу «Без папки».
+     *
+     * @return ідентифікатор папки або {@code null}, якщо запис без папки
+     */
+    public Long getFolderId() { return folderId; }
+
     private final long id;
     private final long userId;
+    private final Long folderId;
     private final String title;
     private final String content;
     private final LocalDate date;
     private final EntryStatus status;
     private final LocalDateTime createdAt;
+    private final java.time.Instant updatedAt;
 
     /**
      * Створює запис зі значень, перевірених під час виклику {@link Builder#build()}.
@@ -44,7 +53,9 @@ public class DiaryEntry {
         this.content = builder.content;
         this.date = builder.date;
         this.status = builder.status;
+        this.folderId = builder.folderId;
         this.createdAt = builder.createdAt;
+        this.updatedAt = builder.updatedAt;
     }
 
     /**
@@ -97,6 +108,15 @@ public class DiaryEntry {
     }
 
     /**
+     * Повертає момент останньої фактичної зміни назви або опису.
+     *
+     * @return момент зміни або {@code null}, якщо змін ще не було
+     */
+    public java.time.Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    /**
      * Порівнює записи за всіма полями, включно зі статусом і часом створення.
      *
      * @param o об'єкт для порівняння
@@ -107,7 +127,7 @@ public class DiaryEntry {
         if (o == null || getClass() != o.getClass()) return false;
 
         DiaryEntry that = (DiaryEntry) o;
-        return id == that.id && userId == that.userId && Objects.equals(title, that.title) && Objects.equals(content, that.content) && Objects.equals(date, that.date) && status == that.status && Objects.equals(createdAt, that.createdAt);
+        return id == that.id && userId == that.userId && Objects.equals(title, that.title) && Objects.equals(content, that.content) && Objects.equals(date, that.date) && status == that.status && Objects.equals(createdAt, that.createdAt) && Objects.equals(folderId, that.folderId) && Objects.equals(updatedAt, that.updatedAt);
     }
 
     /**
@@ -117,7 +137,7 @@ public class DiaryEntry {
      */
     @Override
     public int hashCode() {
-        return Objects.hash(id, userId, title, content, date, status, createdAt);
+        return Objects.hash(id, userId, title, content, date, status, createdAt, updatedAt, folderId);
     }
 
     /**
@@ -131,11 +151,30 @@ public class DiaryEntry {
     }
 
     /**
+     * Перевіряє заголовок і текст для створення або повного оновлення.
+     *
+     * @param title заголовок запису
+     * @param content повний опис
+     * @throws IllegalArgumentException якщо значення порожнє або заголовок задовгий
+     */
+    public static void validateText(String title, String content) {
+        if (title == null || title.isBlank()) {
+            throw new IllegalArgumentException("title is null or empty");
+        }
+        if (title.length() > MAX_TITLE_LENGTH) {
+            throw new IllegalArgumentException("title exceeds max length");
+        }
+        if (content == null || content.isBlank()) {
+            throw new IllegalArgumentException("content is null or empty");
+        }
+    }
+
+    /**
      * Побудовник для створення {@link DiaryEntry}. Для нового запису потрібно
      * задати власника, заголовок, текст і дату. За замовчуванням ідентифікатор
      * дорівнює {@link DiaryEntry#NOT_SAVED_ID}, статус — {@link EntryStatus#SAVED},
      * а час створення визначається під час створення самого побудовника.
-     * <p>
+     *
      * <p>Реалізує породжувальний патерн Builder: поля запису задаються
      * послідовними викликами методів, а {@link #build()} перевіряє їх
      * і створює готовий {@link DiaryEntry}.
@@ -147,10 +186,35 @@ public class DiaryEntry {
 
         private long id = NOT_SAVED_ID;
         private long userId;
+        private Long folderId;
+
+        /**
+         * Задає папку, до якої належатиме побудований запис.
+         *
+         * @param folderId ідентифікатор папки або {@code null}, якщо запис без папки
+         * @return цей побудовник для послідовного встановлення інших полів
+         */
+        public Builder folderId(Long folderId) {
+            this.folderId = folderId;
+            return this;
+        }
         private String title;
         private String content;
         private LocalDate date;
         private EntryStatus status = EntryStatus.SAVED;
+        private java.time.Instant updatedAt;
+
+        /**
+         * Задає час останньої зміни під час відновлення запису з бази.
+         *
+         * @param updatedAt момент зміни або {@code null}, якщо змін не зафіксовано
+         * @return цей будівельник
+         */
+        public Builder updatedAt(java.time.Instant updatedAt) {
+            this.updatedAt = updatedAt;
+            return this;
+        }
+
         private LocalDateTime createdAt = LocalDateTime.now();
 
         /**
@@ -252,20 +316,12 @@ public class DiaryEntry {
          * @throws IllegalArgumentException якщо порушено хоча б одну з цих умов
          */
         private void validate() {
+            validateText(this.title, this.content);
             if (this.id < 0) {
                 throw new IllegalArgumentException("id must not be negative");
             }
             if (this.userId <= 0) {
                 throw new IllegalArgumentException("userId must be greater than 0");
-            }
-            if (this.title == null || this.title.isBlank()) {
-                throw new IllegalArgumentException("title is null or empty");
-            }
-            if (this.title.length() > MAX_TITLE_LENGTH) {
-                throw new IllegalArgumentException("title exceeds max length");
-            }
-            if (this.content == null || this.content.isBlank()) {
-                throw new IllegalArgumentException("content is null or empty");
             }
             if (this.date == null) {
                 throw new IllegalArgumentException("date must not be null");

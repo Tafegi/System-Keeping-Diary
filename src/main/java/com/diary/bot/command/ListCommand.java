@@ -1,15 +1,16 @@
 package com.diary.bot.command;
 
-import com.diary.bot.EntryFormatter;
-import com.diary.bot.IncomingMessage;
-import com.diary.bot.MessageGateway;
+import com.diary.bot.entry.EntryFormatter;
+import com.diary.bot.routing.IncomingMessage;
+import com.diary.bot.ui.MessageGateway;
 import com.diary.domain.DiaryEntry;
 import com.diary.service.EntryService;
 
 import java.util.List;
 
 /**
- * Обробляє команду {@code /list} і показує до п'яти останніх записів користувача.
+ * Показує до п'яти останніх записів користувача після {@code /list}
+ * або натискання кнопки «Мої записи».
  *
  * <p>Запитує записи за ідентифікатором відправника та бере перші п'ять
  * у порядку, отриманому від сервісу. Передає їх до {@link EntryFormatter}
@@ -20,6 +21,8 @@ public class ListCommand implements BotCommand {
 
     private static final String NAME = "/list";
     static final int LIST_LIMIT = 5;
+    /** Напис кнопки, за яким маршрутизатор розпізнає запит списку. */
+    public static final String BUTTON_TEXT = "Мої записи";
 
     private final EntryService service;
     private final EntryFormatter formatter;
