@@ -20,7 +20,13 @@ final class EntryCardScreen {
     private final ScreenRenderer renderer;
     private final boolean hasFolders;
 
-    /** Підключає показ картки до її сесії та можливостей папок. */
+    /**
+     * Підключає показ картки до її сесії та можливостей папок.
+     *
+     * @param session поточна сесія повідомлення або введення
+     * @param renderer рендерер для надсилання, редагування й прибирання повідомлень
+     * @param hasFolders чи доступні кнопки переходу й переміщення через меню папок
+     */
     EntryCardScreen(EntryMenu.Session session, ScreenRenderer renderer, boolean hasFolders) {
         this.session = session;
         this.renderer = renderer;
@@ -32,12 +38,25 @@ final class EntryCardScreen {
         actionButtons(false);
     }
 
+    /**
+     * Оновлює лише клавіатуру картки і знімає прив’язку активного редактора. Текст повідомлення та
+     * продовження не перемальовуються.
+     *
+     * @param full чи зараз відкритий повний перегляд, а не одна сторінка опису
+     */
     void actionButtons(boolean full) {
         // Leaving the field picker returns to stateless card buttons.
         session.releaseEditor();
         renderer.buttons(session.chat, session.messageId, actionRows(full));
     }
 
+    /**
+     * Формує кнопки для поточної позиції картки. Для повного перегляду використовує окремі callback-дії; якщо
+     * папки не підключені, їхні дії не показує.
+     *
+     * @param full чи зараз відкритий повний перегляд, а не одна сторінка опису
+     * @return кнопки дій із прапорцями групування в рядки
+     */
     List<MessageGateway.Button> actionRows(boolean full) {
         List<MessageGateway.Button> rows = new ArrayList<>();
         rows.add(link("✏️ Редагувати", session.offset, full ? CallbackAction.FULL_EDIT : CallbackAction.EDIT));
@@ -51,7 +70,13 @@ final class EntryCardScreen {
         return rows;
     }
 
-    /** Показує дату створення, дату зміни за наявності та одну частину довгого опису. */
+    /**
+     * Показує дату створення, дату зміни за наявності та одну частину довгого опису.
+     *
+     * @param entry запис власника, який потрібно показати
+     * @param offset зміщення у тексті в одиницях UTF-16
+     * @param notice додаткове повідомлення для користувача; порожній рядок означає, що його немає
+     */
     void detail(DiaryEntry entry, int offset, String notice) {
         session.entryId = entry.getId();
         String content = entry.getContent();
@@ -75,6 +100,12 @@ final class EntryCardScreen {
         session.releaseEditor();
     }
 
+    /**
+     * Формує заголовок картки з назвою, датою, розташуванням і необов’язковою службовою підказкою.
+     *
+     * @param notice додаткове повідомлення для користувача; порожній рядок означає, що його немає
+     * @return готовий текст до початку опису картки
+     */
     String heading(String notice) {
         DiaryEntry entry = session.cardEntry;
         String prefix = notice.isEmpty() ? "" : notice + "\n\n";
@@ -86,20 +117,45 @@ final class EntryCardScreen {
         return prefix + entry.getTitle() + "\n" + timestamps + "\n📁 Папка: " + folder + "\n\n";
     }
 
+    /**
+     * Готує заголовок зі службовою підказкою та показує тіло картки, позначаючи назву жирним.
+     *
+     * @param notice додаткове повідомлення для користувача; порожній рядок означає, що його немає
+     * @param bodyText частина опису, яку треба показати під заголовком
+     * @param buttons inline-кнопки в порядку показу
+     */
     void drawCard(String notice, String bodyText, List<MessageGateway.Button> buttons) {
         drawWithHeading(heading(notice), notice.isEmpty() ? 0 : notice.length() + 2, bodyText, buttons);
     }
 
+    /**
+     * Показує підготовлений заголовок і тіло. Запам’ятовує фактичний ID і текст показаної картки, щоб наявне
+     * повідомлення можна було відновити.
+     *
+     * @param heading готовий заголовок картки, з можливими службовими рядками
+     * @param titleStart початок жирної назви в повному тексті картки, в одиницях UTF-16
+     * @param bodyText частина опису, яку треба показати під заголовком
+     * @param buttons inline-кнопки в порядку показу
+     */
     void drawWithHeading(String heading, int titleStart, String bodyText, List<MessageGateway.Button> buttons) {
         String text = heading + bodyText;
         session.messageId = renderer.card(session.chat, session.messageId, text, titleStart, session.cardEntry.getTitle().length(), buttons);
         session.lastText = text;
     }
 
+    /**
+     * Готує дві кнопки повного перегляду для поточної позиції читання.
+     *
+     * @return кнопки згортання та відкриття дій повного перегляду
+     */
     List<MessageGateway.Button> fullButtons() {
         return List.of(link("Згорнути запис", session.offset, CallbackAction.VIEW), link("⚙️ Дії", session.offset, CallbackAction.EXPANDED_ACTIONS));
     }
 
+    /**
+     * Показує повний опис частинами за лімітом Telegram. Реєструє продовження тільки після успішного показу;
+     * при помилці прибирає частини, які вже встиг надіслати.
+     */
     void expand() {
         String content = session.cardEntry.getContent();
         String header = heading("");
@@ -125,16 +181,40 @@ final class EntryCardScreen {
         }
     }
 
-    /** Створює кнопку картки з ідентифікатором запису, позицією та дією. */
+    /**
+     * Створює кнопку картки з ідентифікатором запису, позицією та дією.
+     *
+     * @param label підпис, який бачить користувач
+     * @param position зміщення в описі, яке потрапить у callback-дані
+     * @param action дія картки, яку потрібно закодувати в кнопці
+     * @return кнопка із підписом, протокольними даними й місцем у рядку
+     */
     MessageGateway.Button link(String label, int position, CallbackAction action) {
         return link(label, position, action, false);
     }
 
+    /**
+     * Створює кнопку із закодованими ID запису, позицією та дією. Дає змогу відновити потрібну картку за
+     * натисканням.
+     *
+     * @param label підпис, який бачить користувач
+     * @param position зміщення в описі, яке потрапить у callback-дані
+     * @param action дія картки, яку потрібно закодувати в кнопці
+     * @param sameRow чи розмістити кнопку в рядку з попередньою
+     * @return кнопка із підписом, протокольними даними й місцем у рядку
+     */
     MessageGateway.Button link(String label, int position, CallbackAction action, boolean sameRow) {
         return new MessageGateway.Button(label, new CallbackData.Card(session.entryId, position, action).format(), sameRow);
     }
 
-    /** Прив’язує одноразовий вибір до картки й зберігає її режим читання. */
+    /**
+     * Прив’язує одноразовий вибір до картки й зберігає її режим читання.
+     * <p>
+     * Кнопка підтвердження лише реєструє дію видалення; натискання «Залишити запис» відновлює режим, з якого
+     * користувач зайшов у діалог. У повному перегляді вже надіслані продовження використовуються повторно.
+     *
+     * @param full чи зараз відкритий повний перегляд, а не одна сторінка опису
+     */
     void confirmDelete(boolean full) {
         String readingText = session.lastText;
         int previous = session.messageId;

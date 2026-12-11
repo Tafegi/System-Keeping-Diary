@@ -47,6 +47,12 @@ public interface MessageGateway {
      * @param data ключ дії, який отримує бот
      */
     record Button(String text, String data, boolean sameRow) {
+        /**
+         * Створює inline-кнопку, яка починає власний рядок.
+         *
+         * @param text текст, з яким працює операція
+         * @param data рядок, який Telegram поверне після натискання кнопки
+         */
         public Button(String text, String data) { this(text, data, false); }
     }
 
@@ -72,7 +78,17 @@ public interface MessageGateway {
      */
     int editMenu(long chatId, int messageId, String text, java.util.List<Button> buttons);
 
-    /** Delivers one card, with a bold title specified in Telegram's UTF-16 offsets. */
+    /**
+     * Delivers one card, with a bold title specified in Telegram's UTF-16 offsets.
+     *
+     * @param chat ідентифікатор чату Telegram
+     * @param source ідентифікатор картки для редагування або {@code null}, якщо картку надіслано вперше
+     * @param text текст, з яким працює операція
+     * @param titleStart початок жирної назви в повному тексті картки, в одиницях UTF-16
+     * @param titleLength довжина жирної назви в одиницях UTF-16
+     * @param buttons inline-кнопки в порядку показу
+     * @return фактичний ідентифікатор картки
+     */
     default int card(long chat, Integer source, String text, int titleStart, int titleLength,
                      java.util.List<Button> buttons) {
         return source == null ? sendMenu(chat, text, buttons) : editMenu(chat, source, text, buttons);
@@ -98,7 +114,14 @@ public interface MessageGateway {
         return sendKeyboardRows(chat, text, labels.length == 0 ? List.of() : List.of(List.of(labels)));
     }
 
-    /** Надсилає нижню клавіатуру з указаними рядками. Порожній список прибирає клавіатуру. */
+    /**
+     * Надсилає нижню клавіатуру з указаними рядками. Порожній список прибирає клавіатуру.
+     *
+     * @param chat ідентифікатор чату Telegram
+     * @param text текст, з яким працює операція
+     * @param rows рядки нижньої клавіатури в порядку показу
+     * @return ідентифікатор повідомлення з клавіатурою або 0, якщо реалізація його не надає
+     */
     int sendKeyboardRows(long chat, String text, List<List<String>> rows);
 
     /**

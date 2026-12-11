@@ -74,6 +74,7 @@ public final class ChatUi {
      *
      * @param chat ідентифікатор приватного чату
      * @return ідентифікатор надісланого повідомлення
+     * @param location підпис папки для підказки або {@code null}, якщо підпису немає
      */
     int askTitle(long chat, String location) {
         return gateway.sendKeyboard(chat, "Введи назву запису.\nМісце збереження: " + location, SAVE, CANCEL);
@@ -83,6 +84,7 @@ public final class ChatUi {
      *
      * @param chat ідентифікатор приватного чату
      * @return ідентифікатор надісланого повідомлення
+     * @param title заголовок запису
      */
     int draftKeyboard(long chat, String title) {
         return gateway.sendKeyboard(chat, "✍️ " + title, SAVE, CANCEL);

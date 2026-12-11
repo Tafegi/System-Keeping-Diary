@@ -48,7 +48,19 @@ public class EntryService {
         return createEntry(userId, title, content, null);
     }
 
-    /** Saves both the entry and its destination in one insert. */
+    /**
+     * Saves both the entry and its destination in one insert.
+     * <p>
+     * Дата і час створення беруться з одного показу переданого годинника. Папка передається в той самий запис
+     * у БД, а не призначається наступним оновленням.
+     *
+     * @param userId ідентифікатор власника запису
+     * @param title заголовок запису
+     * @param content повний текст запису, який потрібно зберегти
+     * @param folderId ідентифікатор папки або {@code null}, якщо запис без папки
+     * @return збережений запис з ідентифікатором, який повернув репозиторій
+     * @throws IllegalArgumentException якщо дані запису не проходять перевірку моделі
+     */
     public DiaryEntry createEntry(long userId, String title, String content, Long folderId) {
         LocalDateTime now = LocalDateTime.now(clock);
         DiaryEntry entry = new DiaryEntry.Builder()

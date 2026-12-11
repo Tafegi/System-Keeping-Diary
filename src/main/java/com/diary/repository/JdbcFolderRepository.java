@@ -18,15 +18,41 @@ import java.util.List;
 public final class JdbcFolderRepository implements FolderRepository {
     private final DatabaseConnection database;
 
+    /**
+     * Підключає джерело JDBC-з’єднань для операцій із деревом папок.
+     *
+     * @param database джерело JDBC-з’єднань
+     */
     public JdbcFolderRepository(DatabaseConnection database) {
         this.database = database;
     }
 
+    /**
+     * Одна JDBC-операція на з’єднанні, яке надає репозиторій.
+     *
+     * @param <T> тип результату операції
+     */
     @FunctionalInterface
     private interface Work<T> {
+        /**
+         * Виконує одну операцію на вже відкритому JDBC-з’єднанні, не беручи на себе його закриття.
+         *
+         * @param connection відкрите JDBC-з’єднання для операції
+         * @return результат операції або {@code null}, якщо значення немає
+         * @throws SQLException якщо JDBC-операцію не вдалося виконати
+         */
         T run(Connection connection) throws SQLException;
     }
 
+    /**
+     * Відкриває одне з’єднання, виконує операцію та закриває з’єднання незалежно від результату. Помилки JDBC
+     * перетворює на виняток репозиторію.
+     *
+     * @param <T> тип результату переданої JDBC-операції
+     * @param work операція, якій передається JDBC-з’єднання
+     * @return результат JDBC-операції
+     * @throws RepositoryException якщо відкриття, виконання або закриття JDBC-з’єднання завершилося помилкою
+     */
     private <T> T withConnection(Work<T> work) {
         try (var connection = database.getConnection()) {
             return work.run(connection);
@@ -35,14 +61,36 @@ public final class JdbcFolderRepository implements FolderRepository {
         }
     }
 
+    /**
+     * Створює однаковий виняток для відсутньої або недоступної папки, не розкриваючи її власника.
+     *
+     * @return виняток із повідомленням, придатним для показу користувачу
+     */
     private static IllegalArgumentException missing() {
         return new IllegalArgumentException("Папка вже недоступна.");
     }
 
+    /**
+     * Передає ID або SQL NULL як BIGINT, щоб тип параметра не залежав від JDBC-драйвера.
+     *
+     * @param statement підготовлений SQL-запит
+     * @param index індекс параметра JDBC, відлічуваний від 1
+     * @param id ідентифікатор або {@code null}, який передається як SQL NULL типу BIGINT
+     * @throws SQLException якщо драйвер не зміг установити параметр
+     */
     private static void bindId(PreparedStatement statement, int index, Long id) throws SQLException {
         statement.setObject(index, id, Types.BIGINT);
     }
 
+    /**
+     * Читає шлях від кореневої папки до вибраної, включно з нею, у межах дерева власника.
+     *
+     * @param user ідентифікатор власника даних
+     * @param folder ідентифікатор папки
+     * @return послідовність папок від кореня до запитаної папки включно
+     * @throws IllegalArgumentException якщо папку не знайдено для цього власника
+     * @throws RepositoryException якщо JDBC-операція завершилася помилкою
+     */
     @Override
     public List<Folder> path(long user, long folder) {
         String sql = """
@@ -70,6 +118,18 @@ public final class JdbcFolderRepository implements FolderRepository {
         });
     }
 
+    /**
+     * Читає сторінку безпосередніх дочірніх елементів. Для змішаного режиму папки передують записам; вкладені
+     * рівні не обходяться. SQL використовує стабільне сортування та LIMIT/OFFSET.
+     *
+     * @param user ідентифікатор власника даних
+     * @param parent ідентифікатор батьківської папки або {@code null} для верхнього рівня
+     * @param listing режим вибірки: папки, записи або обидва типи
+     * @param offset кількість елементів, які потрібно пропустити перед початком сторінки
+     * @param limit максимальна кількість елементів у результаті
+     * @return сторінка елементів; якщо за зміщенням нічого немає, повертається порожній список
+     * @throws RepositoryException якщо JDBC-вибірка завершилася помилкою
+     */
     @Override
     public List<Item> page(long user, Long parent, Listing listing, long offset, int limit) {
         String match = parent == null ? " IS NULL" : " = ?";
@@ -103,6 +163,16 @@ public final class JdbcFolderRepository implements FolderRepository {
         });
     }
 
+    /**
+     * Створює папку на верхньому рівні або всередині доступної батьківської папки.
+     *
+     * @param user ідентифікатор власника даних
+     * @param parent ідентифікатор батьківської папки або {@code null} для верхнього рівня
+     * @param name назва, яку ввів користувач
+     * @return згенерований базою ідентифікатор нової папки
+     * @throws IllegalArgumentException якщо вказана батьківська папка недоступна
+     * @throws RepositoryException якщо JDBC-операція завершилася помилкою
+     */
     @Override
     public long create(long user, Long parent, String name) {
         return withConnection(connection -> {
@@ -124,6 +194,15 @@ public final class JdbcFolderRepository implements FolderRepository {
         });
     }
 
+    /**
+     * Замінює назву папки власника, не змінюючи її місце та вміст.
+     *
+     * @param user ідентифікатор власника даних
+     * @param folder ідентифікатор папки
+     * @param name назва, яку ввів користувач
+     * @throws IllegalArgumentException якщо папка недоступна цьому власнику
+     * @throws RepositoryException якщо JDBC-операція завершилася помилкою
+     */
     @Override
     public void rename(long user, long folder, String name) {
         withConnection(connection -> {
@@ -137,6 +216,15 @@ public final class JdbcFolderRepository implements FolderRepository {
         });
     }
 
+    /**
+     * Підраховує прямі записи та підпапки; онуки та глибші рівні не входять до результату.
+     *
+     * @param user ідентифікатор власника даних
+     * @param folder ідентифікатор папки
+     * @return кількість прямих записів і прямих підпапок
+     * @throws IllegalArgumentException якщо папка недоступна цьому власнику
+     * @throws RepositoryException якщо JDBC-операція завершилася помилкою
+     */
     @Override
     public Contents contents(long user, long folder) {
         return withConnection(connection -> {
@@ -156,6 +244,16 @@ public final class JdbcFolderRepository implements FolderRepository {
         });
     }
 
+    /**
+     * Видаляє папку й у тій самій транзакції переносить її прямі записи та підпапки на рівень вище. Решта
+     * структури підпапок зберігається. Блокує рядок папки перед перенесенням і відкочує зміни в разі помилки.
+     *
+     * @param user ідентифікатор власника даних
+     * @param folder ідентифікатор папки
+     * @return ідентифікатор батьківської папки або {@code null} після видалення папки верхнього рівня
+     * @throws IllegalArgumentException якщо папка недоступна цьому власнику
+     * @throws RepositoryException якщо JDBC-операція завершилася помилкою
+     */
     @Override
     public Long deleteAndPromote(long user, long folder) {
         return withConnection(connection -> {
@@ -186,6 +284,17 @@ public final class JdbcFolderRepository implements FolderRepository {
         });
     }
 
+    /**
+     * Оновлює в межах відкритої транзакції лише прямих нащадків видалюваної папки цього власника. Не виконує
+     * самостійний commit.
+     *
+     * @param connection відкрите JDBC-з’єднання для операції
+     * @param sql SQL перенесення прямих нащадків: новий батько, власник, попередній батько
+     * @param parent ідентифікатор нового батька або {@code null} для перенесення на верхній рівень
+     * @param user ідентифікатор власника даних
+     * @param folder ідентифікатор видалюваної батьківської папки
+     * @throws SQLException якщо драйвер відхилив перенесення прямих нащадків
+     */
     private static void promote(Connection connection, String sql, Long parent, long user, long folder) throws SQLException {
         try (var statement = connection.prepareStatement(sql)) {
             bindId(statement, 1, parent);
@@ -195,6 +304,16 @@ public final class JdbcFolderRepository implements FolderRepository {
         }
     }
 
+    /**
+     * Змінює папку власного запису, перевіряючи належність запису та папки призначення тому самому
+     * користувачу.
+     *
+     * @param user ідентифікатор власника даних
+     * @param entry ідентифікатор запису
+     * @param destination ідентифікатор папки призначення або {@code null} для запису без папки
+     * @throws IllegalArgumentException якщо запис або вказана папка призначення недоступні
+     * @throws RepositoryException якщо JDBC-операція завершилася помилкою
+     */
     @Override
     public void moveEntry(long user, long entry, Long destination) {
         withConnection(connection -> {

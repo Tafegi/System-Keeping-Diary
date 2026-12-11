@@ -133,6 +133,7 @@ public class TelegramMessageGateway implements MessageGateway {
      * @param text непорожній текст меню
      * @param buttons кнопки з написами та ключами дій
      * @throws IllegalStateException якщо Telegram повідомляє про помилку надсилання
+     * @return ідентифікатор останньої частини, до якої прикріплено кнопки
      */
     @Override
     public int sendMenu(long chatId, String text, List<Button> buttons) {
@@ -153,6 +154,19 @@ public class TelegramMessageGateway implements MessageGateway {
         }
     }
 
+    /**
+     * Надсилає або редагує картку, виділяючи назву через Telegram entity. Якщо попереднє повідомлення більше
+     * не можна редагувати, надсилає нове; незмінене повідомлення вважає успішно показаним.
+     *
+     * @param chat ідентифікатор чату Telegram
+     * @param source ідентифікатор картки для редагування або {@code null}, якщо картку надіслано вперше
+     * @param text текст, з яким працює операція
+     * @param titleStart початок жирної назви в повному тексті картки, в одиницях UTF-16
+     * @param titleLength довжина жирної назви в одиницях UTF-16
+     * @param buttons inline-кнопки в порядку показу
+     * @return ідентифікатор відредагованої або нової картки
+     * @throws IllegalStateException якщо Telegram відхилив показ картки і відновити його неможливо
+     */
     @Override
     public int card(long chat, Integer source, String text, int titleStart, int titleLength, List<Button> buttons) {
         var title = MessageEntity.builder().type("bold").offset(titleStart).length(titleLength).build();
@@ -266,6 +280,7 @@ public class TelegramMessageGateway implements MessageGateway {
      *
      * @param callbackId ідентифікатор запиту Telegram
      * @throws IllegalStateException якщо Telegram не прийняв підтвердження
+     * @param hint необов’язкова підказка для клієнта Telegram або {@code null}
      */
     @Override
     public void answerCallback(String callbackId, String hint) {

@@ -30,7 +30,12 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
     public static final String BUTTON_TEXT = "Записи";
     public static final String RECENT_BUTTON = "🕘 Останні";
 
-    /** Розпізнає обидва текстові підписи кнопки списку. */
+    /**
+     * Розпізнає обидва текстові підписи кнопки списку.
+     *
+     * @param text отриманий текст, який потрібно зіставити з кнопкою списку
+     * @return {@code true} для «Останні» та старого підпису «Записи»
+     */
     static boolean isEntriesButton(String text) {
         return RECENT_BUTTON.equals(text) || BUTTON_TEXT.equals(text);
     }
@@ -44,6 +49,12 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
     private final MessageGateway gateway;
     private final ScreenRenderer renderer;
     static final MessageGateway.Button HIDE = new MessageGateway.Button("Прибрати", CallbackData.HIDE);
+    /**
+     * Ключ повідомлення в чаті. Одного ID повідомлення недостатньо, бо він належить конкретному чату.
+     *
+     * @param chat ідентифікатор чату
+     * @param id ідентифікатор повідомлення всередині чату
+     */
     private record ListMessage(long chat, int id) {}
     private final CardContinuations continuations;
 
@@ -52,17 +63,35 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
     private final Map<Long, Session> sessions = new HashMap<>(); // список або створення
     private final Map<Long, Session> editors = new HashMap<>();  // активні кнопки однієї картки
 
-    /** Створює меню з окремим контролером нижньої клавіатури. */
+    /**
+     * Створює меню з окремим контролером нижньої клавіатури.
+     *
+     * @param service сервіс операцій із записами
+     * @param gateway шлюз для надсилання й редагування повідомлень
+     */
     public EntryMenu(EntryService service, MessageGateway gateway) {
         this(service, gateway, new ChatUi(gateway));
     }
 
-    /** Створює меню зі спільним для команд контролером клавіатури. */
+    /**
+     * Створює меню зі спільним для команд контролером клавіатури.
+     *
+     * @param service сервіс операцій із записами
+     * @param gateway шлюз для надсилання й редагування повідомлень
+     * @param ui контролер нижньої клавіатури й тимчасових повідомлень
+     */
     public EntryMenu(EntryService service, MessageGateway gateway, ChatUi ui) {
         this(service, gateway, ui, null);
     }
 
-    /** Створює меню із сервісом папок; без нього навігація папками недоступна. */
+    /**
+     * Створює меню із сервісом папок; без нього навігація папками недоступна.
+     *
+     * @param service сервіс операцій із записами
+     * @param gateway шлюз для надсилання й редагування повідомлень
+     * @param ui контролер нижньої клавіатури й тимчасових повідомлень
+     * @param folderService сервіс папок або {@code null}, якщо вони вимкнені
+     */
     public EntryMenu(EntryService service, MessageGateway gateway, ChatUi ui, FolderService folderService) {
         this.folders = folderService == null ? null : new FolderMenu(folderService, this, gateway, ui);
         this.ui = ui;
@@ -72,15 +101,31 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         this.continuations = new CardContinuations(renderer);
     }
 
-    /** Повертає меню папок, якщо його підключено під час запуску. */
+    /**
+     * Повертає меню папок, якщо його підключено під час запуску.
+     *
+     * @return підключене меню папок
+     * @throws NullPointerException якщо сервіс папок не підключено
+     */
     public FolderMenu folders() { return java.util.Objects.requireNonNull(folders); }
 
-    /** Формує підпис розташування запису в дереві папок. */
+    /**
+     * Формує підпис розташування запису в дереві папок.
+     *
+     * @param user ідентифікатор власника даних
+     * @param folder ідентифікатор папки або {@code null} для запису без папки
+     * @return підпис папки або позначення розділу «Без папки»
+     */
     private String location(long user, Long folder) {
         return folder == null ? FolderMenu.UNFILED : folders().location(user, folder);
     }
 
-    /** Закриває лише списки, відкриті з меню папок цього чату. */
+    /**
+     * Закриває лише списки, відкриті з меню папок цього чату.
+     *
+     * @param user ідентифікатор власника даних
+     * @param chat ідентифікатор чату Telegram
+     */
     @Override public void closeFolderLists(long user, long chat) {
         // «Усі записи» передає повідомлення з FolderMenu до списку періодів.
         for (Session list : List.copyOf(lists.values())) {
@@ -90,14 +135,28 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         if (current != null && current.chat == chat && current.returnToFolders != null) current.hide();
     }
 
-    /** Відкриває окрему картку після читання запису власника. */
+    /**
+     * Відкриває окрему картку після читання запису власника.
+     *
+     * @param user ідентифікатор власника даних
+     * @param chat ідентифікатор чату Telegram
+     * @param id ідентифікатор запису
+     * @throws IllegalArgumentException якщо запис не знайдено для цього власника
+     */
     @Override public void showCard(long user, long chat, long id) {
         DiaryEntry entry = service.findById(id, user)
                 .orElseThrow(() -> new IllegalArgumentException("Запис уже недоступний."));
         new Session(user, chat).cardScreen.detail(entry, 0, "");
     }
 
-    /** Замінює меню папок списком і зберігає спосіб повернення. */
+    /**
+     * Замінює меню папок списком і зберігає спосіб повернення.
+     *
+     * @param user ідентифікатор власника даних
+     * @param chat ідентифікатор чату Telegram
+     * @param source ідентифікатор повідомлення, яке ініціювало дію
+     * @param returnToFolders перехід назад у меню папок, який отримує ID поточного повідомлення
+     */
     @Override public void showAll(long user, long chat, int source, IntConsumer returnToFolders) {
         Session browser = sessionFor(new IncomingMessage(user, chat, NAME));
         browser.messageId = source;
@@ -105,7 +164,13 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         browser.listScreen.list(0, 0);
     }
 
-    /** Починає створення запису в обраній папці або без папки. */
+    /**
+     * Починає створення запису в обраній папці або без папки.
+     *
+     * @param user ідентифікатор власника даних
+     * @param chat ідентифікатор чату Telegram
+     * @param folder ідентифікатор папки або {@code null} для запису без папки
+     */
     @Override public void startInFolder(long user, long chat, Long folder) {
         startCreation(new IncomingMessage(user, chat, "/new"), null, null, folder);
     }
@@ -116,7 +181,11 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         return NAME;
     }
 
-    /** Показує першу сторінку за весь час та залишає доступ до фільтрів. */
+    /**
+     * Показує першу сторінку за весь час та залишає доступ до фільтрів.
+     *
+     * @param message вхідне повідомлення з даними відправника й чату
+     */
     @Override
     public void execute(IncomingMessage message) {
         ui.ensureHome(message.chatId());
@@ -131,7 +200,12 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         browser.listScreen.markInitialList();
     }
 
-    /** Відновлює дії відкритої картки та виділяє нову сесію навігації або створення. */
+    /**
+     * Відновлює дії відкритої картки та виділяє нову сесію навігації або створення.
+     *
+     * @param message вхідне повідомлення з даними відправника й чату
+     * @return нова сесія, яка зареєстрована для власника
+     */
     private Session sessionFor(IncomingMessage message) {
         restoreIdleCard(message.userId());
         Session old = sessions.get(message.userId());
@@ -141,11 +215,26 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         return next;
     }
 
-    /** Відкриває чернетку: запитує назву або переходить до опису, якщо назву передано. */
+    /**
+     * Відкриває чернетку: запитує назву або переходить до опису, якщо назву передано.
+     *
+     * @param message вхідне повідомлення з даними відправника й чату
+     * @param title назва нового запису або {@code null}, щоб запитати її окремо
+     * @param firstPart перша частина опису, якщо її передано разом із командою
+     */
     public void startCreation(IncomingMessage message, String title, String firstPart) {
         startCreation(message, title, firstPart, null);
     }
 
+    /**
+     * Створює сесію введення для власника, визначає папку нового запису та відкриває запит назви або одразу
+     * запит опису.
+     *
+     * @param message вхідне повідомлення з даними відправника й чату
+     * @param title назва нового запису або {@code null}, щоб запитати її окремо
+     * @param firstPart перша частина опису, якщо її передано разом із командою
+     * @param folder ідентифікатор папки або {@code null} для запису без папки
+     */
     private void startCreation(IncomingMessage message, String title, String firstPart, Long folder) {
         Session session = sessionFor(message);
         session.draft.destination(folder, location(session.user, folder));
@@ -154,11 +243,19 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         if (title == null) {
             session.draft.askTitle();
         } else {
-            session.draft.beginBody(DraftFlow.Field.NEW_CONTENT, title, firstPart);
+            session.draft.startBody(title, firstPart);
         }
     }
 
-    /** Відкриває власний запис і готує чернетку заміни назви та опису. */
+    /**
+     * Відкриває власний запис і готує чернетку заміни назви та опису.
+     *
+     * @param message вхідне повідомлення з даними відправника й чату
+     * @param id ідентифікатор запису
+     * @param title нова назва, яка зберігається під час підтвердження редагування
+     * @param firstPart перша частина опису, якщо її передано разом із командою
+     * @throws IllegalArgumentException якщо запис недоступний або нова назва невалідна
+     */
     public void startUpdate(IncomingMessage message, long id, String title, String firstPart) {
         restoreIdleCard(message.userId());
         var entry = service.findById(id, message.userId()).orElseThrow(
@@ -166,7 +263,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         Session card = new Session(message.userId(), message.chatId());
         card.cardScreen.detail(entry, 0, "");
         card.draft.remember(message);
-        card.draft.beginBody(DraftFlow.Field.REPLACE, title, firstPart);
+        card.draft.replace(card.entryId, entry.getTitle(), title, firstPart);
     }
 
     /**
@@ -198,14 +295,27 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         }
     }
 
-    /** Дані одного натискання; {@code source} — ID повідомлення з кнопкою. */
+    /**
+     * Дані одного натискання; {@code source} — ID повідомлення з кнопкою.
+     *
+     * @param user ідентифікатор відправника
+     * @param chat ідентифікатор чату
+     * @param source ідентифікатор повідомлення з кнопкою
+     * @param visibleText текст повідомлення-джерела, якщо він доступний
+     * @param data протокольний рядок або тимчасовий ключ кнопки
+     */
     private record ButtonPress(long user, long chat, int source, String visibleText, String data) {}
 
     /**
      * Вибирає обробник у порядку пріоритетів. Підтвердження та продовження
      * мають пріоритет над звичайними кнопками; захист чернетки — над навігацією.
+     * <p>
+     * Спершу перевіряє чинне підтвердження видалення й останню частину довгого тексту. Потім враховує активне
+     * введення, розрізняє кнопки папки та картки й лише наприкінці шукає локальну дію екрана. Такий порядок
+     * запобігає виконанню навігації поверх незбереженої чернетки.
      *
      * @return підказка для Telegram або {@code null}, якщо підказка не потрібна
+     * @param button дані натискання разом із чатом, відправником та джерелом
      */
     private String press(ButtonPress button) {
         String data = button.data();
@@ -254,7 +364,17 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         return pressScreen(button, list, browser, editor);
     }
 
-    /** Приймає лише дію власника з чинного екрана підтвердження видалення картки. */
+    /**
+     * Приймає лише дію власника з чинного екрана підтвердження видалення картки.
+     * <p>
+     * Обробник виконується тільки для власника і чинної дії. Після успішного виконання дія більше не
+     * приймається з цієї прив’язки; під час активного введення підтвердження не споживається.
+     *
+     * @param button дані натискання разом із чатом, відправником та джерелом
+     * @param source ключ повідомлення підтвердження в конкретному чаті
+     * @param prompt сесія, що зареєструвала чинне підтвердження видалення
+     * @return підказка, якщо активне введення блокує дію, інакше {@code null}
+     */
     private String confirmCardDeletion(ButtonPress button, ListMessage source, Session prompt) {
         Runnable choice = prompt.actions.get(button.data());
         if (prompt.user != button.user() || choice == null) return null;
@@ -264,7 +384,12 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         return null;
     }
 
-    /** Повертає картку на її сторінку через останнє продовження власника. */
+    /**
+     * Повертає картку на її сторінку через останнє продовження власника.
+     *
+     * @param button дані натискання разом із чатом, відправником та джерелом
+     * @return підказка, якщо продовження застаріло або недоступне, інакше результат дії картки
+     */
     private String collapseContinuation(ButtonPress button) {
         var reading = continuations.position(button.chat(), button.source());
         if (reading == null || reading.owner() != button.user()) {
@@ -274,17 +399,29 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         return press(new ButtonPress(button.user(), button.chat(), reading.card(), "", view.format()));
     }
 
-    /** Зберігає або скасовує чернетку лише з повідомлення її поточної підказки. */
+    /**
+     * Зберігає або скасовує чернетку лише з повідомлення її поточної підказки.
+     *
+     * @param button дані натискання разом із чатом, відправником та джерелом
+     * @param input активний сценарій введення або {@code null}, якщо його немає
+     */
     private void pressDraft(ButtonPress button, Session input) {
         if (input == null || input.chat != button.chat() || !input.draft.ownsPrompt(button.source())) return;
         if (CallbackData.DRAFT_SAVE.equals(button.data())) {
-            input.draft.clearConfirmation();
-            input.draft.saveBody();
+            input.draft.saveFromPrompt();
         }
         if (CallbackData.DRAFT_CANCEL.equals(button.data())) input.draft.requestCancel();
     }
 
-    /** Прибирає повідомлення та його продовження, не видаляючи дані щоденника. */
+    /**
+     * Прибирає повідомлення та його продовження, не видаляючи дані щоденника.
+     *
+     * @param button дані натискання разом із чатом, відправником та джерелом
+     * @param input активний сценарій введення або {@code null}, якщо його немає
+     * @param list список, прив’язаний до повідомлення-джерела, або {@code null}
+     * @param browser поточна сесія навігації користувача або {@code null}
+     * @param editor поточна сесія редагування картки або {@code null}
+     */
     private void hideFromButton(ButtonPress button, Session input, Session list, Session browser, Session editor) {
         long user = button.user();
         long chat = button.chat();
@@ -302,7 +439,16 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         }
     }
 
-    /** Відновлює контекст картки з кнопки після перевірки власника запису. */
+    /**
+     * Відновлює контекст картки з кнопки після перевірки власника запису.
+     * <p>
+     * Дані кнопки дозволяють відкрити звичайну картку навіть після перезапуску. Ідентифікатор із кнопки не є
+     * доказом доступу: сервіс перечитує запис разом із перевіреним власником.
+     *
+     * @param button дані натискання разом із чатом, відправником та джерелом
+     * @param editor поточна сесія редагування картки або {@code null}
+     * @return підказка про доступність або результат дії, що може бути {@code null}
+     */
     private String pressCard(ButtonPress button, Session editor) {
         if (matches(editor, button.chat(), button.source())) return null;
         var payload = CallbackData.parseCard(button.data());
@@ -321,7 +467,15 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         return runCardAction(card, entry, payload, button.source());
     }
 
-    /** Виконує дію картки; повний перегляд перед редагуванням або перенесенням згортається. */
+    /**
+     * Виконує дію картки; повний перегляд перед редагуванням або перенесенням згортається.
+     *
+     * @param card сесія перевіреної картки з поточним повідомленням і позицією
+     * @param entry запис, прочитаний для власника, який натиснув кнопку
+     * @param payload розібрані дані кнопки картки: запис, позиція та дія
+     * @param source ідентифікатор повідомлення, яке ініціювало дію
+     * @return підказка на першій або останній сторінці, інакше {@code null}
+     */
     private String runCardAction(Session card, DiaryEntry entry, CallbackData.Card payload, int source) {
         CallbackAction action = payload.action();
         if (action == CallbackAction.FULL_EDIT || action == CallbackAction.FULL_MOVE) {
@@ -349,7 +503,15 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         return null;
     }
 
-    /** Виконує тимчасову дію лише для екрана, який зареєстрував її ключ. */
+    /**
+     * Виконує тимчасову дію лише для екрана, який зареєстрував її ключ.
+     *
+     * @param button дані натискання разом із чатом, відправником та джерелом
+     * @param list список, прив’язаний до повідомлення-джерела, або {@code null}
+     * @param browser поточна сесія навігації користувача або {@code null}
+     * @param editor поточна сесія редагування картки або {@code null}
+     * @return одноразова підказка, якщо дія її встановила, інакше {@code null}
+     */
     private String pressScreen(ButtonPress button, Session list, Session browser, Session editor) {
         Session target = matches(editor, button.chat(), button.source()) ? editor : browser;
         if (list != null) target = list;
@@ -363,13 +525,24 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         return hint;
     }
 
-    /** Повертає звичайні кнопки картки, якщо редагування тексту ще не почалося. */
+    /**
+     * Повертає звичайні кнопки картки, якщо редагування тексту ще не почалося.
+     *
+     * @param user ідентифікатор власника даних
+     */
     private void restoreIdleCard(long user) {
         Session editor = editors.get(user);
         if (editor != null && !editor.draft.active()) editor.open(editor.entryId);
     }
 
-    /** Перевіряє, чи відповідає повідомлення екрану сесії в тому самому чаті. */
+    /**
+     * Перевіряє, чи відповідає повідомлення екрану сесії в тому самому чаті.
+     *
+     * @param session сесія для зіставлення або {@code null}
+     * @param chat ідентифікатор чату Telegram
+     * @param message ідентифікатор повідомлення, яке треба зіставити із сесією
+     * @return {@code true}, якщо сесія прив’язана саме до цього чату й повідомлення
+     */
     private boolean matches(Session session, long chat, int message) {
         return session != null && session.chat == chat && session.messageId != null
                 && session.messageId == message;
@@ -377,6 +550,9 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
 
     /**
      * Приймає назву або дослівну частину опису. Введення опису завершує кнопка.
+     * <p>
+     * Повідомлення для введення назви папки має пріоритет. Інакше текст приймається лише активною чернеткою
+     * того самого чату; нерозпізнане повідомлення може далі обробити маршрутизатор команд.
      *
      * @param message текстове повідомлення з приватного чату
      * @return {@code true}, якщо активне введення обробило текст або команду збереження чи скасування
@@ -393,40 +569,18 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             }
             return true;
         }
-        Session session = editors.get(message.userId());
-        if (session == null || !session.draft.active()) session = sessions.get(message.userId());
-
-        if (session == null || session.chat != message.chatId()) {
-            return false;
-        }
-
-        if (!session.draft.active()) return false;
-        try {
-            if (!ChatUi.CANCEL.equals(message.text())) session.draft.clearConfirmation();
-            if (ChatUi.CANCEL.equals(message.text())) {
-                renderer.cleanup(session.chat, message.messageId());
-                session.draft.requestCancel();
-            } else if (ChatUi.SAVE.equals(message.text()) && session.draft.awaitingTitle()) {
-                renderer.cleanup(session.chat, message.messageId());
-                session.hint("Спочатку введи назву запису.");
-            } else if (ChatUi.SAVE.equals(message.text()) && session.draft.collectingBody()) {
-                renderer.cleanup(session.chat, message.messageId());
-                session.draft.saveBody();
-            } else {
-                session.draft.remember(message);
-                session.draft.accept(message.text());
-            }
-        } catch (IllegalArgumentException e) {
-            session.hint(e.getMessage());
-        } catch (RuntimeException e) {
-            LOG.log(Level.WARNING, "Entry input failed", e);
-            session.hint(CommandRouter.GENERIC_ERROR_MESSAGE);
-        }
-
+        Session session = activeInput(message.userId());
+        if (session == null || session.chat != message.chatId()) return false;
+        session.draft.handleText(message);
         return true;
     }
 
-    /** Виконує перехід або запитує підтвердження, якщо є незбережене введення. */
+    /**
+     * Виконує перехід або запитує підтвердження, якщо є незбережене введення.
+     *
+     * @param message вхідне повідомлення з даними відправника й чату
+     * @param action дія, що виконується після відповідного натискання
+     */
     void navigate(IncomingMessage message, Runnable action) {
         if (isEntriesButton(message.text()) && message.messageId() != null) {
             Integer previous = lastEntriesButtonMessages.put(message.chatId(), message.messageId());
@@ -443,7 +597,12 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         }
     }
 
-    /** Повертає сесію, що зараз приймає текст, надаючи перевагу редагуванню. */
+    /**
+     * Повертає сесію, що зараз приймає текст, надаючи перевагу редагуванню.
+     *
+     * @param user ідентифікатор власника даних
+     * @return активний редактор або чернетка створення; {@code null}, якщо введення немає
+     */
     private Session activeInput(long user) {
         Session current = editors.get(user);
         if (current == null || !current.draft.active()) current = sessions.get(user);
@@ -451,7 +610,7 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
     }
 
     /** Стан одного списку, картки або операції введення для власника і чату. */
-    final class Session implements EntryListScreen.View {
+    final class Session implements EntryListScreen.View, DraftFlow.View {
         final DraftFlow draft;
         IntConsumer returnToFolders;
         final long user;
@@ -468,27 +627,50 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         int offset;
         DiaryEntry cardEntry;
         String tapHint;
-        /** Прив’язує сесію до власника й приватного чату. */
+        /**
+         * Прив’язує сесію до власника й приватного чату.
+         *
+         * @param user ідентифікатор власника даних
+         * @param chat ідентифікатор чату Telegram
+         */
         Session(long user, long chat) {
             this.user = user;
             this.chat = chat;
             this.cardScreen = new EntryCardScreen(this, renderer, folders != null);
             this.listScreen = new EntryListScreen(user, service, this);
-            this.draft = new DraftFlow(this, service, ui, renderer);
+            this.draft = new DraftFlow(user, chat, service, ui, renderer, this);
         }
 
-        /** Показує текст екрана та зареєстровані для нього дії. */
+        /**
+         * Показує текст екрана та зареєстровані для нього дії.
+         *
+         * @param text текст, з яким працює операція
+         * @param choices підписи й дії кнопок поточного екрана
+         */
         void show(String text, MenuChoice... choices) {
             render(text, false, choices);
         }
 
-        /** Оновлює лише кнопки картки й призначає її активним редактором. */
+        /**
+         * Оновлює лише кнопки картки й призначає її активним редактором.
+         *
+         * @param choices підписи й дії кнопок поточного екрана
+         */
         void controls(MenuChoice... choices) {
             render(lastText, true, choices);
             editors.put(user, this);
         }
 
-        /** Готує ключі поточного екрана й завершує попередній стан введення. */
+        /**
+         * Готує ключі поточного екрана й завершує попередній стан введення.
+         * <p>
+         * Спочатку формує кнопки з тимчасовими ключами, потім надсилає їх або оновлює повідомлення. Лише після
+         * успішного показу зберігає нові дії та скидає поточний крок введення.
+         *
+         * @param text текст екрана або вже показаний текст під час оновлення самих кнопок
+         * @param buttonsOnly чи оновити тільки кнопки, не редагуючи текст
+         * @param choices підписи й дії кнопок поточного екрана
+         */
         void render(String text, boolean buttonsOnly, MenuChoice... choices) {
             Map<String, Runnable> next = new HashMap<>();
             List<MessageGateway.Button> buttons = new ArrayList<>();
@@ -523,14 +705,24 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             draft.resetInput();
         }
 
-        /** Надсилає новий екран або замінює вміст повідомлення екрана. */
+        /**
+         * Надсилає новий екран або замінює вміст повідомлення екрана.
+         *
+         * @param text текст, з яким працює операція
+         * @param buttons inline-кнопки в порядку показу
+         */
         void display(String text, List<MessageGateway.Button> buttons) {
             messageId = renderer.menu(chat, messageId, text, buttons);
             lastText = text;
         }
 
-        /** Показує помилку на поточному кроці, не відкидаючи чернетку. */
-        void hint(String text) {
+        /**
+         * Показує помилку на поточному кроці, не відкидаючи чернетку.
+         *
+         * @param text повідомлення для активної підказки або поточного екрана
+         */
+        @Override
+        public void hint(String text) {
             if (draft.showHint(text)) return;
             if (text.equals(lastText)) return;
             try {
@@ -563,7 +755,11 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             lists.put(new ListMessage(chat, messageId), this);
         }
 
-        /** Перечитує власний запис і відкриває нову картку або оновлює поточну. */
+        /**
+         * Перечитує власний запис і відкриває нову картку або оновлює поточну.
+         *
+         * @param id ідентифікатор запису
+         */
         @Override
         public void open(long id) {
             listScreen.clearInitialList();
@@ -596,7 +792,11 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             finishInput();
         }
 
-        /** Відкриває список із попереднім фільтром і сторінкою, якщо вони відомі. */
+        /**
+         * Відкриває список із попереднім фільтром і сторінкою, якщо вони відомі.
+         *
+         * @param notice додаткове повідомлення для користувача; порожній рядок означає, що його немає
+         */
         void backToList(String notice) {
             Session previous = sessions.get(user);
             if (previous != null && !previous.listScreen.showingEntries()) previous.hide();
@@ -609,29 +809,37 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
         void edit() {
             controls(new MenuChoice("Змінити назву", () -> {
                         controls(new MenuChoice("Скасувати", () -> open(entryId)));
-                        draft.editTitle();
+                        draft.editTitle(entryId);
                         tapHint = "Надішли нову назву повідомленням.";
                     }),
                     new MenuChoice("Змінити опис", () -> {
-                        draft.beginBody(DraftFlow.Field.CONTENT, null, "");
+                        draft.editBody(entryId, cardEntry.getTitle());
                         tapHint = "Надішли опис, потім натисни «Зберегти».";
                     }),
                     new MenuChoice("Назад", cardScreen::actionMenu));
         }
 
         /** Показує кнопки скасування на поточній картці. */
-        void showDraftCancel() {
+        @Override
+        public void showDraftCancel() {
             controls(new MenuChoice(ChatUi.CANCEL, draft::requestCancel));
         }
 
         /** Після скасування закриває новий запис або відновлює наявну картку. */
-        void returnAfterCancel() {
+        @Override
+        public void returnAfterCancel() {
             if (entryId == 0) hide();
             else open(entryId);
         }
 
-        /** Після збереження оновлює клавіатуру, папку й показує нову картку. */
-        void created(DiaryEntry saved, Long destination) {
+        /**
+         * Після збереження оновлює клавіатуру, папку й показує нову картку.
+         *
+         * @param saved збережений запис з ідентифікатором із бази
+         * @param destination ідентифікатор папки призначення або {@code null} для запису без папки
+         */
+        @Override
+        public void created(DiaryEntry saved, Long destination) {
             finishInput();
             sessions.remove(user, this);
             restoreKeyboard("Запис збережено.");
@@ -645,7 +853,11 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             cardScreen.detail(saved, 0, "");
         }
 
-        /** Намагається повернути головну клавіатуру, не блокуючи завершений сценарій. */
+        /**
+         * Намагається повернути головну клавіатуру, не блокуючи завершений сценарій.
+         *
+         * @param notice додаткове повідомлення для користувача; порожній рядок означає, що його немає
+         */
         void restoreKeyboard(String notice) {
             try {
                 ui.home(chat, notice);
@@ -661,8 +873,17 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             lastButtons = List.of();
         }
 
-        /** Після успішного оновлення показує нову картку й намагається зберегти попередню як знімок. */
-        void afterUpdate(boolean updated, String notice) {
+        /**
+         * Після успішного оновлення показує нову картку й намагається зберегти попередню як знімок.
+         * <p>
+         * Відновлення клавіатури та кнопок старої картки не є частиною збереження в БД. Якщо редагування старого
+         * повідомлення не вдалося, меню все одно намагається показати нову картку.
+         *
+         * @param updated чи знайшов і оновив сервіс запис власника
+         * @param notice додаткове повідомлення для користувача; порожній рядок означає, що його немає
+         */
+        @Override
+        public void afterUpdate(boolean updated, String notice) {
             finishInput();
             if (updated) {
                 draft.cleanDraftMessages();
@@ -683,7 +904,11 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             }
         }
 
-        /** Замінює дії попередньої картки без зміни її тексту; збій не скасовує оновлення. */
+        /**
+         * Замінює дії попередньої картки без зміни її тексту; збій не скасовує оновлення.
+         *
+         * @param previousCard ID старої картки після збереження змін або {@code null}
+         */
         private void updatePreviousCard(Integer previousCard) {
             if (previousCard == null) return;
             try {
@@ -694,7 +919,11 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             }
         }
 
-        /** Прив’язує ID продовжень до поточної картки й позиції читання. */
+        /**
+         * Прив’язує ID продовжень до поточної картки й позиції читання.
+         *
+         * @param sent непорожній список ID надісланих продовжень у порядку показу
+         */
         void registerParts(List<Integer> sent) {
             continuations.register(chat, messageId, user, entryId, offset, sent);
         }
@@ -704,12 +933,21 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             deletePrompts.put(new ListMessage(chat, messageId), this);
         }
 
-        /** Прибирає продовження картки з указаним ID повідомлення. */
+        /**
+         * Прибирає продовження картки з указаним ID повідомлення.
+         *
+         * @param source ідентифікатор повідомлення, яке ініціювало дію
+         */
         void clearParts(int source) {
             continuations.remove(chat, source);
         }
 
-        /** Знаходить підпис папки для запису поточного власника. */
+        /**
+         * Знаходить підпис папки для запису поточного власника.
+         *
+         * @param folder ідентифікатор папки або {@code null}, якщо запис без папки
+         * @return підпис розташування запису для поточного власника
+         */
         String folderLabel(Long folder) {
             return location(user, folder);
         }
@@ -719,7 +957,11 @@ public final class EntryMenu implements BotCommand, FolderMenu.EntryActions {
             editors.remove(user, this);
         }
 
-        /** Переприв’язує продовження, якщо Telegram видав новий ID картки. */
+        /**
+         * Переприв’язує продовження, якщо Telegram видав новий ID картки.
+         *
+         * @param previous попередній ідентифікатор повідомлення картки
+         */
         void transferContinuations(int previous) {
             continuations.transfer(chat, previous, messageId, user, entryId, offset);
         }

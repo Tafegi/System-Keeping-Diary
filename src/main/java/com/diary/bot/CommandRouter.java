@@ -25,7 +25,12 @@ import java.util.stream.Collectors;
  */
 public class CommandRouter {
 
-    /** Обробляє навігацію, введення в меню та команди в порядку їхнього пріоритету. */
+    /**
+     * Обробляє навігацію, введення в меню та команди в порядку їхнього пріоритету.
+     *
+     * @param message вхідне повідомлення з даними відправника й чату
+     * @param menu меню, яке обробляє діалог і захищає активне введення
+     */
     public void handleText(IncomingMessage message, EntryMenu menu) {
         if (isMainMenuAction(message)) {
             menu.navigate(message, () -> route(message));

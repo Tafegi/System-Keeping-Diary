@@ -24,7 +24,11 @@ public class DiaryEntry {
      */
     public static final long NOT_SAVED_ID = 0;
 
-    /** Ідентифікатор папки або null для розділу «Без папки». */
+    /**
+     * Ідентифікатор папки або null для розділу «Без папки».
+     *
+     * @return ідентифікатор папки або {@code null}, якщо запис без папки
+     */
     public Long getFolderId() { return folderId; }
 
     private final long id;
@@ -184,6 +188,12 @@ public class DiaryEntry {
         private long userId;
         private Long folderId;
 
+        /**
+         * Задає папку, до якої належатиме побудований запис.
+         *
+         * @param folderId ідентифікатор папки або {@code null}, якщо запис без папки
+         * @return цей побудовник для послідовного встановлення інших полів
+         */
         public Builder folderId(Long folderId) {
             this.folderId = folderId;
             return this;
