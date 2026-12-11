@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -59,6 +60,18 @@ class EntryServiceTest {
                 .date(TODAY)
                 .createdAt(NOW_DATE_TIME)
                 .build();
+    }
+
+    @Test
+    void createEntry_usesFixedClockDateAndTimeAfterMidnightInKyiv() {
+        Clock clock = Clock.fixed(Instant.parse("2026-11-17T22:30:00Z"), EntryService.DIARY_ZONE);
+        service = new EntryService(repository, clock);
+        when(repository.add(any(DiaryEntry.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        DiaryEntry entry = service.createEntry(USER_ID, TITLE, CONTENT);
+
+        assertEquals(LocalDate.of(2026, 11, 18), entry.getDate());
+        assertEquals(LocalDateTime.of(2026, 11, 18, 0, 30), entry.getCreatedAt());
     }
 
     @Test

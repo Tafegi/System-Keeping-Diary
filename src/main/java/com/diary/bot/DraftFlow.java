@@ -5,7 +5,10 @@ import com.diary.service.EntryService;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Введення, збереження та скасування однієї чернетки. */
+/**
+ * Веде дані одного активного введення: назву, частини опису та місце збереження.
+ * Обробляє підтвердження виходу; після помилки збереження текст лишається для повтору.
+ */
 final class DraftFlow {
     enum Field { NEW_TITLE, NEW_CONTENT, TITLE, CONTENT, REPLACE }
 

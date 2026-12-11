@@ -10,7 +10,10 @@ import java.util.List;
 
 import static com.diary.bot.EntryMenu.HIDE;
 
-/** Показ та дії картки, прив’язаної до повідомлення її сесії. */
+/**
+ * Показує сторінки та повний текст однієї картки, готує кнопки дій.
+ * Після відмови від видалення відновлює перегляд цієї картки.
+ */
 final class EntryCardScreen {
     private static final DateTimeFormatter CARD_TIME = DateTimeFormatter.ofPattern("dd.MM.uuuu 'о' HH:mm");
 

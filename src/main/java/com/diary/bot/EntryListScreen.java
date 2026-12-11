@@ -10,7 +10,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Стан і дії одного списку записів. */
+/**
+ * Зберігає період і позицію одного списку записів.
+ * Читає сторінку через сервіс та готує підписи й кнопки гортання.
+ */
 final class EntryListScreen {
     private static final int PAGE_SIZE = 5;
     private static final DateTimeFormatter BUTTON_DATE_FORMAT = DateTimeFormatter.ofPattern("dd.MM.uuuu");

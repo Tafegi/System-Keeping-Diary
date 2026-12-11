@@ -54,6 +54,12 @@
 Новий текст запису.
 ```
 
+## Як влаштовано код
+
+- `TelegramUpdateMapper` перетворює оновлення Telegram на текст або натискання. `CommandRouter` і меню не працюють із типом `Update`.
+- `EntryMenu` маршрутизує дії за повідомленням. `DraftFlow` веде чернетку, `EntryListScreen` керує списком, `EntryCardScreen` показує окрему картку, а `ScreenRenderer` надсилає, редагує й прибирає повідомлення.
+- Меню викликають `EntryService` і `FolderService`; SQL залишається в JDBC-репозиторіях. Деталі: [SDD](SDD.md#4-архітектура-та-відповідальність-класів).
+
 ## Локальний запуск і оновлення бази
 
-Потрібні Java 21, Maven і PostgreSQL. Вкажи токен у змінній середовища `BOT_TOKEN`, а `db.url`, `db.username` і `db.password` у локальному `src/main/resources/database.properties`. Не додавай цей файл до Git. Перед запуском виконай `src/main/resources/schema.sql` у базі з `db.url` (і для нової бази, і при оновленні старої). Скрипт можна виконувати повторно. Після оновлення старі записи доступні у «Без папки» та «Усі записи». Запускай `com.diary.Main` з кореня проєкту. Для тестів: `mvn test`.
+Потрібні Java 21, Maven і PostgreSQL. Вкажи токен у змінній середовища `BOT_TOKEN`, а `db.url`, `db.username` і `db.password` у локальному `src/main/resources/database.properties`. Не додавай цей файл до Git. Перед запуском виконай `src/main/resources/schema.sql` у базі з `db.url` (і для нової бази, і при оновленні старої). Скрипт можна виконувати повторно. Після оновлення старі записи доступні у «Без папки» та «Усі записи». Запускай `com.diary.Main` з кореня проєкту. Для повної перевірки на Java 21 запусти `mvn clean test`. JDBC-тести використовують H2 і не потребують токена чи робочої PostgreSQL.

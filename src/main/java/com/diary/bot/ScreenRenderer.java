@@ -4,7 +4,10 @@ import com.diary.bot.MessageGateway.Button;
 
 import java.util.List;
 
-/** Показує підготовлений вміст за адресою повідомлення, яку передав сценарій. */
+/**
+ * Надсилає, редагує та прибирає повідомлення через {@link MessageGateway}.
+ * Сценарій передає текст, кнопки й адресу повідомлення; рендерер не зберігає їх.
+ */
 final class ScreenRenderer {
     private final MessageGateway gateway;
     private final ChatUi ui;
