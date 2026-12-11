@@ -1,6 +1,5 @@
 package com.diary.bot;
 
-import com.diary.bot.EntryMenu.Choice;
 import com.diary.domain.DiaryEntry;
 import com.diary.service.EntryService;
 
@@ -21,6 +20,7 @@ final class EntryCardScreen {
     private final ScreenRenderer renderer;
     private final boolean hasFolders;
 
+    /** Підключає показ картки до її сесії та можливостей папок. */
     EntryCardScreen(EntryMenu.Session session, ScreenRenderer renderer, boolean hasFolders) {
         this.session = session;
         this.renderer = renderer;
@@ -139,7 +139,7 @@ final class EntryCardScreen {
         String readingText = session.lastText;
         int previous = session.messageId;
         session.show("Видалити “" + session.cardEntry.getTitle() + "”? Цю дію не можна скасувати.",
-                new Choice("Залишити запис", () -> {
+                new MenuChoice("Залишити запис", () -> {
                     if (full) {
                         int prompt = session.messageId;
                         session.messageId = renderer.card(session.chat, prompt, readingText, 0, session.cardEntry.getTitle().length(), fullButtons());
@@ -148,7 +148,7 @@ final class EntryCardScreen {
                         detail(session.cardEntry, session.offset, "");
                     }
                 }),
-                new Choice("Видалити назавжди", session::delete, true));
+                new MenuChoice("Видалити назавжди", session::delete, true));
         session.transferContinuations(previous);
         session.registerDeletePrompt();
     }
