@@ -16,6 +16,10 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Інтеграційні сценарії папок, чернеток і карток на справжньому JDBC-репозиторії з H2 та тестовим
+ * Telegram-шлюзом.
+ */
 class FolderWorkflowTest {
     private final OpenedCardsTest.Chat chat = new OpenedCardsTest.Chat();
     private final DatabaseConnection db = new DatabaseConnection("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
@@ -24,6 +28,12 @@ class FolderWorkflowTest {
     private final EntryMenu menu = new EntryMenu(entries, chat, new ChatUi(chat), folders);
     private static final long USER = 9;
 
+    /**
+     * Двічі застосовує спільний SQL-скрипт у тестовій H2. Перевіряє також, що схему можна застосувати
+     * повторно перед інтеграційними сценаріями.
+     *
+     * @throws Exception якщо ресурс зі схемою або JDBC-з’єднання недоступні
+     */
     @BeforeEach void schema() throws Exception {
         try (var resource = getClass().getResourceAsStream("/schema.sql");
              var connection = db.getConnection(); var statement = connection.createStatement()) {
@@ -33,6 +43,10 @@ class FolderWorkflowTest {
         }
     }
 
+    /**
+     * Проходить створення, переміщення та скасування окремими екранами. Перевіряє, що прибирання картки
+     * не підміняє незалежні повідомлення.
+     */
     @Test void creationMoveCancellationAndHideUseIndependentMessages() {
         menu.folders().execute(new IncomingMessage(USER, USER, FolderMenu.BUTTON));
         int list = chat.sequence;
@@ -83,6 +97,10 @@ class FolderWorkflowTest {
         assertEquals("Архів", folders.path(USER, entries.findById(entry.getId(), USER).orElseThrow().getFolderId()).getLast().name());
     }
 
+    /**
+     * Гортає список предків і переходить до «Усі записи». Перевіряє повторне використання того самого
+     * повідомлення замість створення кількох меню.
+     */
     @Test void pagedAncestorsAndAllEntriesStayInOneMessage() {
         Long parent = null;
         for (int i = 1; i <= 13; i++) parent = folders.create(USER, parent, "Рівень " + i);
@@ -106,6 +124,10 @@ class FolderWorkflowTest {
         assertEquals(list, chat.sequence);
     }
 
+    /**
+     * Видаляє папку з вкладеною структурою та перевіряє перенесення саме прямих нащадків. Чужі елементи
+     * не повинні потрапляти під операцію.
+     */
     @Test void deletionPromotesOnlyDirectChildrenAndChecksOwnership() {
         long root = folders.create(USER, null, "Корінь");
         long middle = folders.create(USER, root, "Середня");
@@ -132,6 +154,10 @@ class FolderWorkflowTest {
         assertEquals(1, folders.page(USER, null, Listing.ENTRIES, 0, 5).size());
     }
 
+    /**
+     * Перевіряє, що відкриття меню перейменування або видалення саме по собі не змінює дані. Зміна
+     * відбувається після відповідного введення або підтвердження.
+     */
     @Test void renameAndDeleteRequireExplicitUserActions() {
         long root = folders.create(USER, null, "Початкова");
         var entry = entries.createEntry(USER, "Запис", "Текст", root);
@@ -158,6 +184,12 @@ class FolderWorkflowTest {
         assertTrue(chat.screens.get(list).buttons().stream().anyMatch(b -> b.text().startsWith("📄 Запис · ")));
     }
 
+    /**
+     * Додає обмеження H2, яке забороняє перенесення підпапки в корінь. Перевіряє, що після відкату і
+     * запис, і підпапка залишаються в початковій папці.
+     *
+     * @throws Exception якщо підготовка обмеження H2 завершилася помилкою
+     */
     @Test void failedPromotionRollsBackEntryAndFolderChanges() throws Exception {
         long root = folders.create(USER, null, "Root");
         long child = folders.create(USER, root, "Child");
@@ -170,6 +202,10 @@ class FolderWorkflowTest {
         assertEquals(root, folders.path(USER, child).getLast().parentId());
     }
 
+    /**
+     * Створює змішаний список папок і записів на кілька сторінок. Перевіряє, що папки йдуть перед
+     * записами, а нові записи мають пріоритет у своїй групі.
+     */
     @Test void pagedMixedContentsPutFoldersFirstAndKeepNewestEntries() {
         long root = folders.create(USER, null, "Root");
         for (int i = 0; i < 4; i++) folders.create(USER, root, "Folder " + i);
@@ -181,6 +217,10 @@ class FolderWorkflowTest {
         assertEquals(List.of("Entry 2", "Entry 1", "Entry 0"), second.stream().map(item -> item.name()).toList());
     }
 
+    /**
+     * Натискає застарілу або чужу кнопку видалення та перевіряє, що дані не змінюються. Приховування
+     * вихідної картки закриває лише її вибір папки.
+     */
     @Test void aStaleOrForeignCallbackCannotDeleteAndHiddenCardCancelsItsPicker() {
         long root = folders.create(USER, null, "Тека");
         var entry = entries.createEntry(USER, "План", "Текст", root);
@@ -211,6 +251,10 @@ class FolderWorkflowTest {
         assertEquals(root, entries.findById(entry.getId(), USER).orElseThrow().getFolderId());
     }
 
+    /**
+     * Відкриває корінь і папку з картки. Перевіряє, що обидва меню з’являються нижче за відкриті картки й
+     * не прибирають їх.
+     */
     @Test void rootAndContainingFolderAlwaysAppearBelowOpenCards() {
         long folder = folders.create(USER, null, "Навчання");
         var entry = entries.createEntry(USER, "<Весна & літо>", "День", folder);
@@ -236,6 +280,10 @@ class FolderWorkflowTest {
         assertTrue(chat.screens.containsKey(card));
     }
 
+    /**
+     * Розгортає довгий запис і згортає його з продовження. Перевіряє повернення на початкову сторінку та
+     * прибирання тільки частин цієї картки.
+     */
     @Test void expandedCardCollapsesToItsOriginalPageAndRemovesOnlyItsContinuationMessages() {
         String text = "🙂".repeat(1850) + "<&>\\n" + "аб".repeat(3500);
         var entry = entries.createEntry(USER, "📚 <Щоденник>", text);
@@ -284,6 +332,10 @@ class FolderWorkflowTest {
         assertTrue(chat.screens.get(card).text().endsWith("🙂".repeat(1800) + "\n\nСторінка 1 з 5"));
     }
 
+    /**
+     * Перевіряє скасування через нижню та inline-кнопку. Обидві захищають введені частини, а продовження
+     * залишає їх у чернетці.
+     */
     @Test void bothCancelButtonsProtectTheSameDraftAndContinuePreservesItsParts() {
         menu.startCreation(new IncomingMessage(USER, USER, "/new"), null, "");
         input("Вечір");
@@ -305,6 +357,10 @@ class FolderWorkflowTest {
         assertEquals("Перша Друга Третя", entries.findAllByUserId(USER).getFirst().getContent());
     }
 
+    /**
+     * Порівнює порожню чернетку й чернетку лише з назвою. Першу можна закрити одразу, а введена назва
+     * потребує підтвердження.
+     */
     @Test void titleAloneIsProtectedWhileAnEmptyDraftClosesImmediately() {
         menu.startCreation(new IncomingMessage(USER, USER, "/new"), null, "");
         input("Скасувати");
@@ -318,6 +374,10 @@ class FolderWorkflowTest {
         assertTrue(entries.findAllByUserId(USER).isEmpty());
     }
 
+    /**
+     * Починає редагування наявного запису. Продовження залишає чернетку, а відкидання не змінює раніше
+     * збережений текст.
+     */
     @Test void editingCanContinueOrDiscardWithoutChangingSavedText() {
         var entry = entries.createEntry(USER, "Назва", "Початковий опис");
         menu.showCard(USER, USER, entry.getId());
@@ -336,6 +396,9 @@ class FolderWorkflowTest {
         assertTrue(chat.screens.get(card).text().endsWith("Початковий опис"));
     }
 
+    /**
+     * Імітує натискання «Останні» через звичайний маршрут взаємодії з ботом.
+     */
     private void recent() {
         var message = new IncomingMessage(USER, USER, "🕘 Останні");
         var router = new CommandRouter(List.of(menu), chat);
@@ -343,6 +406,10 @@ class FolderWorkflowTest {
         menu.navigate(message, () -> router.route(message));
     }
 
+    /**
+     * Відкриває спільний список і переходить на іншу сторінку або фільтр. «Останні» повертає першу
+     * сторінку за весь час, не закриваючи відкриті картки.
+     */
     @Test void recentResetsTheSharedListAndKeepsOpenCards() {
         for (int i = 1; i <= 7; i++) entries.createEntry(USER, "Запис " + i, "Короткий текст");
         menu.folders().execute(new IncomingMessage(USER, USER, FolderMenu.BUTTON));
@@ -367,6 +434,10 @@ class FolderWorkflowTest {
         assertTrue(chat.screens.containsKey(card));
     }
 
+    /**
+     * Порівнює справді порожній щоденник і порожній результат за періодом. Підказка про перший запис
+     * належить лише першому випадку.
+     */
     @Test void firstEntryHintIsOnlyForAnEmptyDiary() {
         recent();
         assertTrue(chat.screens.get(chat.sequence).text().contains("створити перший запис"));
@@ -379,6 +450,10 @@ class FolderWorkflowTest {
         assertEquals("Записи за сьогодні\nЗа цей період записів немає.", chat.screens.get(list).text());
     }
 
+    /**
+     * Натискає «Останні» під час незавершеного введення. Перевіряє, що переходу не відбувається без
+     * рішення власника й введений текст не губиться.
+     */
     @Test void recentPreservesAnUnfinishedDraftUntilTheOwnerDecides() {
         menu.startCreation(new IncomingMessage(USER, USER, "/new"), null, null);
         input("Чернетка");
@@ -390,6 +465,10 @@ class FolderWorkflowTest {
         assertEquals("Початок Кінець", entries.findAllByUserId(USER).getFirst().getContent());
     }
 
+    /**
+     * Натискає «Останні» під час редагування, продовжує введення та зберігає зміни. Перевіряє збереження
+     * вже введеної частини.
+     */
     @Test void recentLetsTheOwnerContinueEditingBeforeSaving() {
         var entry = entries.createEntry(USER, "План", "Збережений опис");
         menu.showCard(USER, USER, entry.getId());
@@ -406,6 +485,10 @@ class FolderWorkflowTest {
         assertEquals("Перший рядок Другий рядок", entries.findById(entry.getId(), USER).orElseThrow().getContent());
     }
 
+    /**
+     * Відмовляється від видалення у повному перегляді. Продовження лишаються тими самими, а згортання
+     * повертає на вихідну сторінку.
+     */
     @Test void keepingAnExpandedEntryPreservesEveryContinuationAndRestoresItsPage() {
         var entry = entries.createEntry(USER, "Мій запис", "абзац ".repeat(1700));
         menu.showCard(USER, USER, entry.getId());
@@ -431,6 +514,10 @@ class FolderWorkflowTest {
         assertEquals(page, chat.screens.get(card));
     }
 
+    /**
+     * Перевіряє видалення тільки після чинного підтвердження з належної картки та від її власника.
+     * Попередні чи повторні натискання не видаляють інші записи.
+     */
     @Test void permanentDeletionRequiresALiveConfirmationFromThisOwnerAndCard() {
         var entry = entries.createEntry(USER, "Ціль", "абзац ".repeat(1000));
         var other = entries.createEntry(USER, "Інший", "Текст");
@@ -460,15 +547,32 @@ class FolderWorkflowTest {
         assertTrue(chat.screens.containsKey(otherCard));
     }
 
+    /**
+     * Читає видимі підписи кнопок вибраного повідомлення у тестовому чаті.
+     *
+     * @param message ID повідомлення, з якого читають або натискають кнопку
+     * @return видимі підписи кнопок зазначеного повідомлення
+     */
     private List<String> labels(int message) {
         return chat.screens.get(message).buttons().stream().map(MessageGateway.Button::text).toList();
     }
 
+    /**
+     * Імітує натискання кнопки з конкретним підписом на вказаному повідомленні.
+     *
+     * @param message ID повідомлення, з якого читають або натискають кнопку
+     * @param label видимий підпис кнопки, яку потрібно натиснути або знайти
+     */
     private void click(int message, String label) {
         chat.click(menu, message, label);
         assertNull(chat.toast);
     }
 
+    /**
+     * Передає текст від тестового користувача у звичайний маршрут вводу меню.
+     *
+     * @param text тестовий текст повідомлення
+     */
     private void input(String text) {
         assertTrue(menu.handleText(new IncomingMessage(USER, USER, text)));
     }

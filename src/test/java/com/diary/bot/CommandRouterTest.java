@@ -18,6 +18,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+/**
+ * Перевіряє маршрутизацію текстових команд та відповіді на помилки через підставні команди й шлюз
+ * повідомлень.
+ */
 @ExtendWith(MockitoExtension.class)
 class CommandRouterTest {
 
@@ -37,6 +41,10 @@ class CommandRouterTest {
 
     private CommandRouter router;
 
+    /**
+     * Реєструє тестові команди в маршрутизаторі та налаштовує підставний шлюз для спостереження за
+     * відповідями.
+     */
     @BeforeEach
     void setUp() {
         when(newCommand.name()).thenReturn(NEW_NAME);
@@ -44,11 +52,20 @@ class CommandRouterTest {
         router = new CommandRouter(List.of(newCommand, listCommand), gateway);
     }
 
+    /**
+     * Створює вхідне повідомлення з фіксованими ідентифікаторами та переданим текстом.
+     *
+     * @param text тестовий текст повідомлення
+     * @return підготовлене вхідне повідомлення для тесту
+     */
     private IncomingMessage message(String text) {
         return new IncomingMessage(USER_ID, CHAT_ID, text);
     }
 
 
+    /**
+     * Надсилає зареєстровану команду та перевіряє, що працює лише відповідний обробник.
+     */
     @Test
     void route_knownCommand_executesOnlyThatCommand() {
         IncomingMessage message = message("/list");
@@ -59,6 +76,10 @@ class CommandRouterTest {
         verify(newCommand, never()).execute(any());
     }
 
+    /**
+     * Надсилає команду із суфіксом імені бота. Перевіряє, що суфікс не заважає знайти зареєстрований
+     * обробник.
+     */
     @Test
     void route_commandWithBotName_executesCommand() {
         IncomingMessage message = message("/list@MyBot");
@@ -68,6 +89,10 @@ class CommandRouterTest {
         verify(listCommand).execute(message);
     }
 
+    /**
+     * Надсилає невідому слеш-команду. Очікує підказку в чаті без запуску будь-якої зареєстрованої
+     * команди.
+     */
     @Test
     void route_unknownCommand_sendsHintAndExecutesNothing() {
         router.route(message("/foo"));
@@ -77,6 +102,10 @@ class CommandRouterTest {
         verify(listCommand, never()).execute(any());
     }
 
+    /**
+     * Передає звичайний текст саме до методу маршрутизації. Фіксує чинну відповідь цього методу на
+     * нерозпізнаний ввід.
+     */
     @Test
     void route_plainText_sendsHint() {
         router.route(message("привіт"));
@@ -85,6 +114,10 @@ class CommandRouterTest {
     }
 
 
+    /**
+     * Імітує відхилення аргументів командою. Користувач має отримати конкретне пояснення, придатне для
+     * виправлення введення.
+     */
     @Test
     void route_commandRejectsInput_userSeesTheReason() {
         IncomingMessage message = message("/new щось");
@@ -96,6 +129,9 @@ class CommandRouterTest {
         verify(gateway).sendText(CHAT_ID, reason);
     }
 
+    /**
+     * Імітує помилку репозиторію та перевіряє загальну підказку без внутрішніх деталей підключення.
+     */
     @Test
     void route_repositoryFails_userSeesGenericMessageWithoutDetails() {
         IncomingMessage message = message("/list");
@@ -107,6 +143,10 @@ class CommandRouterTest {
         verifyNoMoreInteractions(gateway);
     }
 
+    /**
+     * Імітує непередбачений виняток обробника. Маршрутизатор має повернути загальну відповідь, не
+     * передаючи помилку далі.
+     */
     @Test
     void route_unexpectedError_doesNotCrashAndSendsGenericMessage() {
         IncomingMessage message = message("/list");
@@ -118,6 +158,9 @@ class CommandRouterTest {
     }
 
 
+    /**
+     * Перевіряє, що обидва підписи кнопки створення маршрутизуються до однієї команди нового запису.
+     */
     @Test
     void route_bothCreateButtonsStartTheNewCommand() {
         router.route(message("Додати запис"));
@@ -125,6 +168,9 @@ class CommandRouterTest {
         verify(newCommand, org.mockito.Mockito.times(2)).execute(message("/new"));
     }
 
+    /**
+     * Перевіряє сумісність старого тексту кнопки списку з чинною зареєстрованою командою.
+     */
     @Test
     void route_legacyListButtonOpensList() {
         IncomingMessage list = message("Мої записи");

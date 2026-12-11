@@ -8,10 +8,18 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * Перевіряє правила назв папок окремо від JDBC та доводить, що невалідні дані не доходять до
+ * репозиторію.
+ */
 class FolderServiceTest {
     private final FolderRepository repository = mock(FolderRepository.class);
     private final FolderService service = new FolderService(repository);
 
+    /**
+     * Передає назву на межі допустимої довжини із зовнішніми пробілами. Створення й перейменування
+     * однаково обрізають пробіли перед перевіркою та передають нормалізовану назву репозиторію.
+     */
     @Test
     void createAndRenameStripEdgesBeforeCheckingLength() {
         String name = "📁".repeat(32);
@@ -24,6 +32,10 @@ class FolderServiceTest {
         verify(repository).rename(9, 12, name);
     }
 
+    /**
+     * Перевіряє кілька класів невалідних назв, зокрема порожні, задовгі або з керівними символами.
+     * Створення й перейменування відхиляють їх до репозиторію і показують однакове пояснення.
+     */
     @Test
     void invalidNamesAreRejectedBeforeEitherRepositoryOperation() {
         for (String name : List.of("", " \n ", "📁".repeat(32) + "a", "a\nb", "a\tb",

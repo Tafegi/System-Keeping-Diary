@@ -15,9 +15,23 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * Перевіряє незалежність кількох повідомлень, стан карток і фактичну структуру запиту до Telegram
+ * через тестові заміни.
+ */
 class OpenedCardsTest {
+    /**
+     * Знімок тестового повідомлення на момент останнього надсилання або редагування.
+     *
+     * @param text текст, який бачить користувач
+     * @param buttons зафіксовані inline-кнопки повідомлення
+     */
     record Screen(String text, List<MessageGateway.Button> buttons) {}
 
+    /**
+     * Шлюз у пам’яті для перевірки стану Telegram-повідомлень без мережі, з можливістю імітувати відмову
+     * редагування.
+     */
     static final class Chat implements MessageGateway {
         final Map<Integer, Screen> screens = new HashMap<>();
         final Map<Integer, List<String>> keyboards = new HashMap<>();
@@ -26,21 +40,55 @@ class OpenedCardsTest {
         boolean rejectSnapshotButtons;
         String toast;
 
+        /**
+         * Записує текстове повідомлення та підписи нижньої клавіатури під одним новим ID.
+         *
+         * @param chat ID чату з виклику шлюзу; тестова реалізація зберігає екрани за ID повідомлень
+         * @param text тестовий текст повідомлення
+         * @param rows ряди нижньої клавіатури, що надходять зі сценарію
+         * @return новий ID повідомлення з нижньою клавіатурою
+         */
         @Override public int sendKeyboardRows(long chat, String text, List<List<String>> rows) {
             int id = sendMenu(chat, text, List.of());
             keyboards.put(id, rows.stream().flatMap(List::stream).toList());
             return id;
         }
+        /**
+         * Видає новий тестовий ID і зберігає текст та копію списку inline-кнопок.
+         *
+         * @param chat ID чату з виклику шлюзу; тестова реалізація зберігає екрани за ID повідомлень
+         * @param text тестовий текст повідомлення
+         * @param buttons inline-кнопки у порядку відображення
+         * @return новий тестовий ID меню
+         */
         @Override public int sendMenu(long chat, String text, List<Button> buttons) {
             screens.put(++sequence, new Screen(text, List.copyOf(buttons)));
             return sequence;
         }
+        /**
+         * Замінює текст і кнопки наявного повідомлення, зберігаючи його ID. Рахує редагування тексту й
+         * відхиляє використання невідомого ID.
+         *
+         * @param chat ID чату з виклику шлюзу; тестова реалізація зберігає екрани за ID повідомлень
+         * @param id ідентифікатор тестового запису або повідомлення
+         * @param text тестовий текст повідомлення
+         * @param buttons inline-кнопки у порядку відображення
+         * @return той самий ID повідомлення після редагування
+         */
         @Override public int editMenu(long chat, int id, String text, List<Button> buttons) {
             assertTrue(screens.containsKey(id));
             screens.put(id, new Screen(text, List.copyOf(buttons)));
             textEdits++;
             return id;
         }
+        /**
+         * Змінює лише inline-кнопки, залишаючи текст. За відповідного прапорця імітує відмову оновлення
+         * кнопок попередньої картки.
+         *
+         * @param chat ID чату з виклику шлюзу; тестова реалізація зберігає екрани за ID повідомлень
+         * @param id ідентифікатор тестового запису або повідомлення
+         * @param buttons inline-кнопки у порядку відображення
+         */
         @Override public void editButtons(long chat, int id, List<Button> buttons) {
             assertFalse(keyboards.containsKey(id));
             if (rejectSnapshotButtons && buttons.stream().anyMatch(b -> "snapshot:actions".equals(b.data()))) {
@@ -48,12 +96,52 @@ class OpenedCardsTest {
             }
             screens.put(id, new Screen(screens.get(id).text(), List.copyOf(buttons)));
         }
+        /**
+         * Прибирає тестове повідомлення за ID без зміни інших екранів або записів у сховищі.
+         *
+         * @param chat ID чату з виклику шлюзу; тестова реалізація зберігає екрани за ID повідомлень
+         * @param id ідентифікатор тестового запису або повідомлення
+         */
         @Override public void hideMessage(long chat, int id) { screens.remove(id); }
+        /**
+         * Записує останню коротку відповідь на натискання для подальших асертів.
+         *
+         * @param id ID запиту Telegram, не використовується тестовою реалізацією
+         * @param hint текст відповіді на натискання або {@code null}, якщо підказки немає
+         */
         @Override public void answerCallback(String id, String hint) { toast = hint; }
+        /**
+         * Завершує тест помилкою, якщо сценарій несподівано надсилає окреме просте повідомлення.
+         *
+         * @param chat ID чату з виклику шлюзу; тестова реалізація зберігає екрани за ID повідомлень
+         * @param text тестовий текст повідомлення
+         */
         @Override public void sendText(long chat, String text) { fail("Зайве повідомлення: " + text); }
+        /**
+         * Завершує тест помилкою, якщо сценарій намагається надіслати файл замість очікуваної дії з карткою.
+         *
+         * @param chat ID чату з виклику шлюзу; тестова реалізація зберігає екрани за ID повідомлень
+         * @param file файл, надсилання якого цей сценарій не очікує
+         */
         @Override public void sendFile(long chat, Path file) { fail(); }
+        /**
+         * Завершує тест помилкою, якщо сценарій використовує цей спосіб надсилання клавіатури замість
+         * підтриманих операцій.
+         *
+         * @param chat ID чату з виклику шлюзу; тестова реалізація зберігає екрани за ID повідомлень
+         * @param text тестовий текст повідомлення
+         * @param labels підписи нижньої клавіатури для несподіваного виклику
+         */
         @Override public void sendTextWithButtons(long chat, String text, String... labels) { fail(); }
 
+        /**
+         * Знаходить callback-дані за підписом у конкретному повідомленні й передає їх до меню разом із
+         * текстом цього екрана.
+         *
+         * @param menu справжній обробник меню, якому передається натискання
+         * @param id ідентифікатор тестового запису або повідомлення
+         * @param label видимий підпис кнопки, яку потрібно натиснути або знайти
+         */
         void click(EntryMenu menu, int id, String label) {
             Screen screen = screens.get(id);
             String data = screen.buttons().stream().filter(b -> label.equals(b.text()))
@@ -62,6 +150,10 @@ class OpenedCardsTest {
         }
     }
 
+    /**
+     * Перехоплює запит картки до Telegram-клієнта. Перевіряє дослівний текст зі спецсимволами, точні
+     * UTF-16 межі жирної назви й групування кнопок за рядками.
+     */
     @Test
     void telegramReceivesLiteralTitleWithBoldEntityAndCorrectInlineRows() {
         var sent = new java.util.concurrent.atomic.AtomicReference<org.telegram.telegrambots.meta.api.methods.send.SendMessage>();
@@ -90,11 +182,23 @@ class OpenedCardsTest {
         assertEquals(List.of(2, 1), keyboard.getKeyboard().stream().map(List::size).toList());
     }
 
+    /**
+     * Будує запис для показу картки з переданими ID, заголовком і тілом та фіксованими рештою полів.
+     *
+     * @param id ідентифікатор тестового запису або повідомлення
+     * @param title тестова назва запису
+     * @param body повний опис тестового запису
+     * @return підготовлений тестовий запис
+     */
     private static DiaryEntry entry(long id, String title, String body) {
         return new DiaryEntry.Builder().id(id).userId(9).title(title).content(body)
                 .date(LocalDate.of(2026, 12, 8)).build();
     }
 
+    /**
+     * Повторює натискання старої кнопки «Записи». Перевіряє, що попередній запит і вибір періоду
+     * прибрані, а нове повідомлення та його кнопки доступні.
+     */
     @Test
     void repeatEntriesButtonRemovesOnlyPreviousRequestAndPeriodPicker() {
         var chat = new Chat();
@@ -112,6 +216,10 @@ class OpenedCardsTest {
         assertTrue(chat.screens.get(chat.sequence).buttons().stream().anyMatch(b -> b.text().equals("Період")));
     }
 
+    /**
+     * Порівнює закриття меню, списку та картки. Лише меню або список прибирає пов’язаний запит «Записи»,
+     * а звичайна картка його не чіпає.
+     */
     @Test
     void closingMenuOrListRemovesItsRequestButClosingCardKeepsIt() {
         var chat = new Chat();
@@ -144,6 +252,10 @@ class OpenedCardsTest {
         assertFalse(chat.screens.containsKey(request));
     }
 
+    /**
+     * Імітує відмову Telegram редагувати кнопки старої картки після запису в БД. Перевіряє єдине
+     * оновлення, нову картку, відновлену клавіатуру й завершення чернетки.
+     */
     @Test
     void savedUpdateStillShowsNewCardWhenEditingPreviousButtonsFails() {
         var service = mock(EntryService.class);
@@ -171,6 +283,10 @@ class OpenedCardsTest {
         assertNull(chat.toast);
     }
 
+    /**
+     * Відкриває кілька повідомлень і переходить між списками, картками та чернеткою. Перевіряє збереження
+     * сторінки читання й те, що приховування прибирає лише вибрану картку без запису чи видалення в БД.
+     */
     @Test
     void cardsSurviveNavigationAndOnlyChosenMessageIsHidden() {
         var service = mock(EntryService.class);

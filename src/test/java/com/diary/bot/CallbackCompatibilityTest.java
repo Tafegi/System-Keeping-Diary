@@ -7,15 +7,31 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * Наскрізно перевіряє сумісність кнопок: передає старі протокольні рядки справжньому меню та
+ * спостерігає за результатом через тестовий чат.
+ */
 class CallbackCompatibilityTest {
     private final EntryService service = mock(EntryService.class);
     private final OpenedCardsTest.Chat chat = new OpenedCardsTest.Chat();
     private final EntryMenu menu = new EntryMenu(service, chat);
 
+    /**
+     * Імітує натискання з конкретного повідомлення й відправника; відповідь меню записується в тестовому
+     * чаті.
+     *
+     * @param owner ідентифікатор користувача, який імітує натискання
+     * @param source ID повідомлення-джерела у тестовому чаті
+     * @param data тестові callback-дані для передавання обробнику
+     */
     private void tap(long owner, int source, String data) {
         menu.callback(owner, 9, source, "", "tap", data);
     }
 
+    /**
+     * Подає непідтримувані, пошкоджені та застарілі дані кнопок. Розрізняє тихе ігнорування, повідомлення
+     * про некоректне число, недоступний запис і вже згорнуту картку.
+     */
     @Test
     void ignoredAndMalformedCardsKeepDistinctAnswers() {
         for (String data : Arrays.asList(null, "", "unknown", "card:1:0", "card:0:0:view",
@@ -35,6 +51,11 @@ class CallbackCompatibilityTest {
         assertEquals("Цю розгорнуту картку вже закрито.", chat.toast);
     }
 
+    /**
+     * Починає чернетку й перевіряє точні діючі ключі підказки та діалогу виходу. Натискання зі
+     * стороннього повідомлення не завершує введення, а продовження прибирає підтвердження без закриття
+     * підказки.
+     */
     @Test
     void draftButtonsKeepPayloadsAndOnlyRespondAtTheirSource() {
         menu.startCreation(new IncomingMessage(9, 9, "/new"), "Назва", "Опис");
@@ -52,6 +73,12 @@ class CallbackCompatibilityTest {
         verifyNoInteractions(service);
     }
 
+    /**
+     * Читає сирі callback-дані кнопок повідомлення в порядку відображення, без перетворення на підписи.
+     *
+     * @param id ID тестового екрана з потрібними кнопками
+     * @return дані inline-кнопок у порядку показу
+     */
     private List<String> dataAt(int id) {
         return chat.screens.get(id).buttons().stream().map(MessageGateway.Button::data).toList();
     }

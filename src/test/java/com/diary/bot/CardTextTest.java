@@ -4,7 +4,15 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Перевіряє розбиття описів на сторінки та повідомлення без втрати пробілів, переносів чи частин
+ * Unicode-символів.
+ */
 class CardTextTest {
+    /**
+     * Розбиває текст із переносами та словами. Перевіряє, що коректна межа абзацу має перевагу, а
+     * розділювачі залишаються в початковому тексті.
+     */
     @Test void prefersParagraphsThenWholeWordsAndKeepsAllSeparators() {
         String first = "аб ".repeat(420) + "\r\n";
         String text = first + "слово ".repeat(900) + "кінець";
@@ -25,6 +33,10 @@ class CardTextTest {
         assertEquals(text, joined.toString());
     }
 
+    /**
+     * Перевіряє дуже довге слово та емодзі на межі ліміту. Частини мають вкладатися в бюджет і
+     * з’єднуватися назад без пошкодження символів.
+     */
     @Test void oversizedWordsAndEmojiSplitWithinBudgetOnAValidBoundary() {
         String text = "🙂".repeat(4200);
         var page = CardText.pageAt(text, 3611);

@@ -13,6 +13,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.verify;
 
+/**
+ * Перевіряє команду запуску, привітання та адресацію головної клавіатури.
+ */
 @ExtendWith(MockitoExtension.class)
 class StartCommandTest {
 
@@ -29,16 +32,26 @@ class StartCommandTest {
 
     private StartCommand command;
 
+    /**
+     * Підключає команду до підставного шлюзу, щоб перевіряти фактичні параметри надсилання.
+     */
     @BeforeEach
     void setUp() {
         command = new StartCommand(new com.diary.bot.ChatUi(gateway));
     }
 
+    /**
+     * Фіксує ім’я команди, за яким її реєструє маршрутизатор: {@code /start}.
+     */
     @Test
     void name_isStart() {
         assertEquals("/start", command.name());
     }
 
+    /**
+     * Запускає команду в тестовому чаті. Перевіряє привітання та кнопки в тому самому чаті, звідки
+     * надійшло повідомлення.
+     */
     @Test
     void execute_sendsWelcomeMessageToTheSameChat() {
         command.execute(new IncomingMessage(USER_ID, CHAT_ID, "/start"));

@@ -5,7 +5,15 @@ import java.util.List;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * Фіксує зовнішній рядковий протокол кнопок, який має залишатися сумісним із раніше показаними
+ * картками.
+ */
 class CallbackDataTest {
+    /**
+     * Перебирає дії картки та перевіряє їхні чинні імена у протоколі. Перейменування константи Java не
+     * повинно змінити байти вже використовуваної кнопки.
+     */
     @Test
     void allCardActionsKeepTheirExactWireNames() {
         checkCard(CallbackAction.EDGE_FIRST, "edge-first");
@@ -25,6 +33,13 @@ class CallbackDataTest {
         checkCard(CallbackAction.LIST, "list");
     }
 
+    /**
+     * Форматує та повторно розбирає одну дію. Порівнює байти UTF-8 з очікуваним літералом і перевіряє
+     * відновлення ID, позиції й дії.
+     *
+     * @param action константа дії, яку треба закодувати та розібрати
+     * @param name очікуване протокольне ім’я дії
+     */
     private void checkCard(CallbackAction action, String name) {
         String literal = "card:9223372036854775807:2147483647:" + name;
         var card = new CallbackData.Card(Long.MAX_VALUE, Integer.MAX_VALUE, action);
@@ -33,6 +48,10 @@ class CallbackDataTest {
         assertEquals(card, CallbackData.parseCard(literal));
     }
 
+    /**
+     * Перевіряє прийняття знаків і початкових нулів, відхилення неприпустимих чисел і окремий результат
+     * для нерозпізнаної дії.
+     */
     @Test
     void preservesNumericParsingAndUnknownActions() {
         assertEquals(new CallbackData.Card(1, 0, CallbackAction.VIEW), CallbackData.parseCard("card:+001:-0:view"));
@@ -48,6 +67,10 @@ class CallbackDataTest {
         assertEquals(CallbackAction.UNKNOWN, CallbackData.parseCard("card:1:0:").action());
     }
 
+    /**
+     * Порівнює сталі ключі показу, чернетки й підтвердження. Перевіряє, що тимчасові ключі папок різні, а
+     * розпізнавання дій не вимагає передчасно розбирати числові поля.
+     */
     @Test
     void fixedButtonsAndLocalKeysPreserveTheirFormats() {
         assertEquals(List.of("hide", "collapse", "continue", "discard", "draft:save", "draft:cancel", "snapshot:actions"),

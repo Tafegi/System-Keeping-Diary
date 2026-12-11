@@ -12,11 +12,18 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+/**
+ * Перевіряє текстові команди зміни й видалення записів окремо від ручних дій у Telegram.
+ */
 class EntryManagementCommandTest {
 
     private final EntryService service = mock(EntryService.class);
     private final MessageGateway gateway = mock(MessageGateway.class);
 
+    /**
+     * Надсилає запити видалення без підтвердження, з неправильним словом і з правильним {@code confirm}.
+     * Лише останній випадок викликає сервіс з ID відправника й надсилає відповідь у чат.
+     */
     @Test
     void delete_requiresConfirmation() {
         DeleteEntryCommand command = new DeleteEntryCommand(service, gateway);
@@ -33,6 +40,10 @@ class EntryManagementCommandTest {
         verify(gateway).sendText(70, "Запис видалено.");
     }
 
+    /**
+     * Передає команді новий заголовок і багаторядковий текст. Перевіряє, що переноси зберігаються, а
+     * сценарій редагування починається для відправника.
+     */
     @Test
     void edit_preservesMultilineContentAndUsesSenderId() {
         EntryMenu menu = mock(EntryMenu.class);

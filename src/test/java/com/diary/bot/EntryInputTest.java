@@ -15,6 +15,10 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * Проганяє чернетку через EntryMenu з підставним сервісом і записує виклики шлюзу. Перевіряє
+ * збереження тексту, відновлення після помилок та прибирання повідомлень.
+ */
 class EntryInputTest {
     private final EntryService service = mock(EntryService.class);
     private final MessageGateway gateway = mock(MessageGateway.class, CALLS_REAL_METHODS);
@@ -23,6 +27,10 @@ class EntryInputTest {
             .title("Назва").content("Опис").date(LocalDate.of(2026, 12, 8)).build();
     private List<MessageGateway.Button> buttons;
 
+    /**
+     * Налаштовує шлюз на запис кнопок та ID екранів, щоб наступні кроки могли натиснути кнопку її
+     * реального тестового повідомлення.
+     */
     @BeforeEach
     void recordScreen() {
         when(gateway.sendMenu(eq(7L), anyString(), anyList())).thenAnswer(call -> {
@@ -39,18 +47,39 @@ class EntryInputTest {
         });
     }
 
+    /**
+     * Створює повідомлення приватного чату з переданим текстом та тестовим ID.
+     *
+     * @param text тестовий текст повідомлення
+     * @return підготовлене вхідне повідомлення для тесту
+     */
     private IncomingMessage message(String text) {
         return new IncomingMessage(1, 7, text);
     }
 
+    /**
+     * Знаходить callback-дані чинної кнопки за видимим підписом.
+     *
+     * @param label видимий підпис кнопки, яку потрібно натиснути або знайти
+     * @return рядок callback-даних підказки з потрібним підписом
+     */
     private String key(String label) {
         return buttons.stream().filter(b -> b.text().equals(label)).findFirst().orElseThrow().data();
     }
 
+    /**
+     * Імітує натискання на поточному повідомленні з підказкою і передає дані у справжній обробник меню.
+     *
+     * @param data тестові callback-дані для передавання обробнику
+     */
     private void press(String data) {
         menu.callback(1, 7, 21, "Назва\nОпис", "tap", data);
     }
 
+    /**
+     * Виправляє некоректну назву, додає дві частини й скасовує чернетку. Повідомлення з правильною
+     * назвою лишається до підтвердження; після відкидання ввід і підказки прибираються без збереження.
+     */
     @Test
     void titlePromptSurvivesCorrectionsAndAllDraftMessagesAreRemovedOnCancel() {
         when(gateway.sendKeyboard(7, "Введи назву запису.\nМісце збереження: 📥 Без папки", ChatUi.SAVE, ChatUi.CANCEL)).thenReturn(50);
@@ -69,6 +98,10 @@ class EntryInputTest {
         verifyNoInteractions(service);
     }
 
+    /**
+     * Імітує збій першого збереження після введення двох частин. Повтор використовує той самий повний
+     * текст, створює картку після успіху та завершує введення.
+     */
     @Test
     void retryAfterRepositoryFailureKeepsAllPartsAndCommitsOnce() {
         menu.startCreation(message("/new"), null, "");
@@ -86,6 +119,10 @@ class EntryInputTest {
         verify(gateway).sendMenu(eq(7L), startsWith("Назва\n"), anyList());
     }
 
+    /**
+     * Подає некоректну назву й порожній опис. Перевіряє, що підказки лишаються в активному сценарії, а
+     * виправлені дані можна зберегти.
+     */
     @Test
     void invalidTitleAndEmptyBodyCanBeCorrectedInPlace() {
         menu.startCreation(message("/new"), null, "");
@@ -102,6 +139,10 @@ class EntryInputTest {
         verify(gateway).sendMenu(eq(7L), startsWith("Назва\n"), anyList());
     }
 
+    /**
+     * Відкидає всю чернетку після підтвердження. Стара кнопка збереження та подальший сторонній текст
+     * більше не обробляються цією чернеткою.
+     */
     @Test
     void cancellationDiscardsTheWholeDraftAndDisablesOldSave() {
         menu.startCreation(message("/new"), "Назва", "Перша ");
@@ -113,6 +154,10 @@ class EntryInputTest {
         assertFalse(menu.handleText(message("сторонній текст")));
     }
 
+    /**
+     * Починає редагування текстовою командою, додає решту опису й перевіряє, що запис оновлюється лише
+     * після збереження, зі збереженими пробілами.
+     */
     @Test
     void editCommandCollectsRemainingFragmentsBeforeUpdating() {
         when(service.findById(10, 1)).thenReturn(Optional.of(entry));

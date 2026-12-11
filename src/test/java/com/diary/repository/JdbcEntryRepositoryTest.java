@@ -41,6 +41,10 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
 
+/**
+ * Інтеграційно перевіряє SQL для записів на H2: збереження й читання, оновлення схеми, ізоляцію
+ * власника та поведінку меню на реальних даних.
+ */
 class JdbcEntryRepositoryTest {
 
     private static final String H2_URL = "jdbc:h2:mem:diary_test;DB_CLOSE_DELAY=-1";
@@ -61,6 +65,11 @@ class JdbcEntryRepositoryTest {
     private DatabaseConnection databaseConnection;
     private JdbcEntryRepository repository;
 
+    /**
+     * Налаштовує підключення до H2, відновлює початкову схему й створює репозиторій для перевірок.
+     *
+     * @throws SQLException якщо не вдалося створити початкову схему H2
+     */
     @BeforeEach
     void setUp() throws SQLException {
         databaseConnection = new DatabaseConnection(H2_URL, H2_USER, H2_PASSWORD);
@@ -68,6 +77,11 @@ class JdbcEntryRepositoryTest {
         repository = new JdbcEntryRepository(databaseConnection);
     }
 
+    /**
+     * Видаляє тестову таблицю записів і заново застосовує SQL-схему для незалежного запуску сценарію.
+     *
+     * @throws SQLException якщо H2 відхилила видалення таблиці або застосування схеми
+     */
     private void recreateSchema() throws SQLException {
         try (Connection connection = databaseConnection.getConnection();
              Statement statement = connection.createStatement()) {
@@ -76,6 +90,14 @@ class JdbcEntryRepositoryTest {
         }
     }
 
+    /**
+     * Читає тестову SQL-схему з classpath у UTF-8; відсутність ресурсу або помилка читання зупиняє
+     * підготовку тесту.
+     *
+     * @return текст SQL-схеми з ресурсів
+     * @throws IllegalStateException якщо ресурсу зі схемою немає
+     * @throws UncheckedIOException якщо ресурс не вдалося прочитати
+     */
     private String readSchema() {
         try (InputStream input = getClass().getResourceAsStream(SCHEMA_RESOURCE)) {
             if (input == null) {
@@ -87,6 +109,12 @@ class JdbcEntryRepositoryTest {
         }
     }
 
+    /**
+     * Імітує таблицю зі старою схемою й застосовує оновлення. Перевіряє збереження старих даних,
+     * відсутність початкової папки та часу зміни, ізоляцію користувачів і можливість редагування.
+     *
+     * @throws SQLException якщо підготовка або застосування схеми завершилися SQL-помилкою
+     */
     @Test
     void schemaUpgradesExistingTableWithoutLosingEntries() throws SQLException {
         var original = addEntry(USER_ID);
@@ -111,6 +139,12 @@ class JdbcEntryRepositoryTest {
         assertNotNull(edited.getUpdatedAt());
     }
 
+    /**
+     * Повертає побудовник запису з фіксованими текстом і датою для заданого власника.
+     *
+     * @param userId ідентифікатор власника запису
+     * @return побудовник із валідними тестовими полями
+     */
     private DiaryEntry.Builder entryBuilder(long userId) {
         return new DiaryEntry.Builder()
                 .userId(userId)
@@ -120,10 +154,20 @@ class JdbcEntryRepositoryTest {
                 .createdAt(CREATED_AT);
     }
 
+    /**
+     * Створює та зберігає тестовий запис через справжній репозиторій H2.
+     *
+     * @param userId ідентифікатор власника запису
+     * @return підготовлений тестовий запис
+     */
     private DiaryEntry addEntry(long userId) {
         return repository.add(entryBuilder(userId).build());
     }
 
+    /**
+     * Порівнює фактичне перейменування зі збереженням тих самих полів. Лише реальна зміна має встановити
+     * updatedAt, а createdAt лишається незмінним.
+     */
     @Test
     void editTimestampChangesOnlyWhenSavedTextChanges() {
         long id = addEntry(USER_ID).getId();
@@ -141,6 +185,10 @@ class JdbcEntryRepositoryTest {
 
     // --- add ---
 
+    /**
+     * Додає новий запис і перевіряє, що база присвоїла йому ID замість службового значення незбереженого
+     * запису.
+     */
     @Test
     void add_returnsEntryWithGeneratedId() {
         DiaryEntry saved = addEntry(USER_ID);
@@ -148,6 +196,9 @@ class JdbcEntryRepositoryTest {
         assertNotEquals(DiaryEntry.NOT_SAVED_ID, saved.getId());
     }
 
+    /**
+     * Додає два записи з однаковими рештою полів і перевіряє різні ID.
+     */
     @Test
     void add_twoEntries_getDifferentIds() {
         DiaryEntry first = addEntry(USER_ID);
@@ -158,6 +209,10 @@ class JdbcEntryRepositoryTest {
 
     // --- findById ---
 
+    /**
+     * Повторно читає запис за згенерованим ID того самого власника. Очікує рівний об’єкт після
+     * перетворення рядка JDBC.
+     */
     @Test
     void findById_afterAdd_returnsEqualEntry() {
         DiaryEntry saved = addEntry(USER_ID);
@@ -167,6 +222,9 @@ class JdbcEntryRepositoryTest {
         assertEquals(saved, loaded);
     }
 
+    /**
+     * Зберігає архівний статус і перевіряє, що після повторного читання він не підміняється стандартним.
+     */
     @Test
     void findById_keepsStatus() {
         DiaryEntry saved = repository.add(entryBuilder(USER_ID).status(EntryStatus.ARCHIVED).build());
@@ -176,6 +234,9 @@ class JdbcEntryRepositoryTest {
         assertEquals(EntryStatus.ARCHIVED, loaded.getStatus());
     }
 
+    /**
+     * Зберігає назву максимальної допустимої довжини й перевіряє, що база не скоротила її.
+     */
     @Test
     void findById_keepsTitleOfMaxLength() {
         String longTitle = "a".repeat(DiaryEntry.MAX_TITLE_LENGTH);
@@ -186,6 +247,10 @@ class JdbcEntryRepositoryTest {
         assertEquals(longTitle, loaded.getTitle());
     }
 
+    /**
+     * Зберігає кирилицю, лапки та символи SQL як звичайний текст. Повторне читання має відтворити
+     * дослівні поля.
+     */
     @Test
     void findById_keepsCyrillicQuotesAndSqlCharacters() {
         String trickyTitle = "Це'й \"тест\"; DROP TABLE entry; --";
@@ -199,6 +264,9 @@ class JdbcEntryRepositoryTest {
         assertEquals(trickyContent, loaded.getContent());
     }
 
+    /**
+     * Шукає неіснуючий запис і перевіряє порожній Optional замість сторонніх даних.
+     */
     @Test
     void findById_unknownId_returnsEmpty() {
         Optional<DiaryEntry> result = repository.findById(UNKNOWN_ID, USER_ID);
@@ -206,6 +274,9 @@ class JdbcEntryRepositoryTest {
         assertTrue(result.isEmpty());
     }
 
+    /**
+     * Шукає існуючий запис під ID іншого користувача. Репозиторій має повертати порожній результат.
+     */
     @Test
     void findById_entryOfOtherUser_returnsEmpty() {
         DiaryEntry saved = addEntry(USER_ID);
@@ -217,6 +288,9 @@ class JdbcEntryRepositoryTest {
 
     // --- findAllByUserId ---
 
+    /**
+     * Запитує список записів у порожній базі. Очікує порожній список.
+     */
     @Test
     void findAllByUserId_emptyDatabase_returnsEmptyList() {
         List<DiaryEntry> result = repository.findAllByUserId(USER_ID);
@@ -224,6 +298,9 @@ class JdbcEntryRepositoryTest {
         assertTrue(result.isEmpty());
     }
 
+    /**
+     * Зберігає кілька записів одного власника. У вибірці мають бути всі підготовлені записи.
+     */
     @Test
     void findAllByUserId_returnsAllEntriesOfUser() {
         DiaryEntry first = addEntry(USER_ID);
@@ -236,6 +313,9 @@ class JdbcEntryRepositoryTest {
         assertTrue(result.contains(second));
     }
 
+    /**
+     * Додає записи різних користувачів. Список повинен містити тільки записи запитаного власника.
+     */
     @Test
     void findAllByUserId_doesNotReturnEntriesOfOtherUsers() {
         DiaryEntry own = addEntry(USER_ID);
@@ -246,6 +326,9 @@ class JdbcEntryRepositoryTest {
         assertEquals(List.of(own), result);
     }
 
+    /**
+     * Зберігає записи з різними датами та перевіряє сортування від новішої дати до старішої.
+     */
     @Test
     void findAllByUserId_ordersNewestDateFirst() {
         DiaryEntry older = repository.add(entryBuilder(USER_ID).date(DATE.minusDays(5)).build());
@@ -256,6 +339,9 @@ class JdbcEntryRepositoryTest {
         assertEquals(List.of(newer, older), result);
     }
 
+    /**
+     * Для двох записів з однаковою датою перевіряє, що пізніше доданий іде першим.
+     */
     @Test
     void findAllByUserId_sameDate_laterAddedFirst() {
         DiaryEntry first = addEntry(USER_ID);
@@ -266,6 +352,10 @@ class JdbcEntryRepositoryTest {
         assertEquals(List.of(second, first), result);
     }
 
+    /**
+     * Спочатку намагається оновити чужий запис, а потім виконує оновлення від імені власника. Перевіряє
+     * захист тексту та незмінність часу й дати створення.
+     */
     @Test
     void update_changesTextOnlyForOwner() {
         DiaryEntry entry = addEntry(USER_ID);
@@ -283,6 +373,10 @@ class JdbcEntryRepositoryTest {
         assertEquals(entry.getCreatedAt(), updated.getCreatedAt());
     }
 
+    /**
+     * Перевіряє, що інший користувач не може видалити запис. Справжній власник видаляє його один раз,
+     * після чого повторне видалення повертає false.
+     */
     @Test
     void delete_removesOnlyOwnersEntry() {
         long id = addEntry(USER_ID).getId();
@@ -295,6 +389,10 @@ class JdbcEntryRepositoryTest {
         assertFalse(repository.delete(id, USER_ID));
     }
 
+    /**
+     * Проганяє фільтрацію, гортання, редагування й підтвердження видалення через меню з реальною H2.
+     * Перевіряє межу календарного періоду, ізоляцію користувачів і збереження фрагментів довгого опису.
+     */
     @Test
     void menuFiltersPagesEditsAndDeletesSelectedEntry() {
         var clock = Clock.fixed(CREATED_AT.toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
