@@ -13,10 +13,9 @@ public class StartCommand implements BotCommand {
 
     private static final String NAME = "/start";
     private static final String WELCOME_MESSAGE = """
-    Привіт! Я щоденник.
-    «Додати запис» — введи заголовок і текст окремими повідомленнями.
-    «Останні» — відкрий п’ять найновіших записів.
-    «Папки» — відкрий папку або вибери «Усі записи».""";
+    Привіт! Це твій щоденник у Telegram.
+    Записуй думки, ідеї та підсумки дня.
+    Щоб почати, натисни «✍️ Додати запис».""";
 
     private final ChatUi ui;
 
